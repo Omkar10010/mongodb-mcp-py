@@ -51,6 +51,9 @@ class Session(AbstractContextManager["Session"]):
         *,
         connection_string: str,
         mongo_client: MongoClient | None = None,
+        max_time_ms: int = 10_000,
+        max_documents_per_query: int = 1_000,
+        max_response_bytes: int = 1_048_576,
         request_id: str | None = None,
         mcp_session_id: str | None = None,
         auth_sub: str | None = None,
@@ -60,6 +63,13 @@ class Session(AbstractContextManager["Session"]):
         # If the caller hands us a client, they own the lifecycle. If we have
         # to construct one ourselves (lazily), we close it on __exit__.
         self._owns_client = mongo_client is None
+        # AC-S05 query-safety caps surfaced to tools. Production gets these
+        # from Settings via from_settings; the explicit constructor uses
+        # conservative defaults so test-paths don't have to thread them
+        # through every fixture.
+        self._max_time_ms = max_time_ms
+        self._max_documents_per_query = max_documents_per_query
+        self._max_response_bytes = max_response_bytes
         self._request_id = request_id or str(uuid.uuid4())
         self._mcp_session_id = mcp_session_id
         self._auth_sub = auth_sub
@@ -77,12 +87,15 @@ class Session(AbstractContextManager["Session"]):
         mcp_session_id: str | None = None,
         auth_sub: str | None = None,
     ) -> Self:
-        """Production-path constructor: pulls the connection string off
-        :class:`Settings`. Equivalent to ``Session(connection_string=...)``.
+        """Production-path constructor: pulls the connection string and the
+        query-safety caps off :class:`Settings`.
         """
         return cls(
             connection_string=settings.connection_string.get_secret_value(),
             mongo_client=mongo_client,
+            max_time_ms=settings.max_time_ms,
+            max_documents_per_query=settings.max_documents_per_query,
+            max_response_bytes=settings.max_response_bytes,
             request_id=request_id,
             mcp_session_id=mcp_session_id,
             auth_sub=auth_sub,
@@ -102,6 +115,24 @@ class Session(AbstractContextManager["Session"]):
     @property
     def auth_sub(self) -> str | None:
         return self._auth_sub
+
+    @property
+    def max_time_ms(self) -> int:
+        """AC-S05: per-query timeout cap, in milliseconds. Tools that issue
+        ``find``/``aggregate``/``command`` calls pass this as ``maxTimeMS=``."""
+        return self._max_time_ms
+
+    @property
+    def max_documents_per_query(self) -> int:
+        """AC-S05: per-query document count cap. Tools enforce via cursor
+        ``.limit(...)`` or explicit slicing."""
+        return self._max_documents_per_query
+
+    @property
+    def max_response_bytes(self) -> int:
+        """AC-S05: per-response byte cap. Tools enforce by accumulating the
+        encoded output size and short-circuiting."""
+        return self._max_response_bytes
 
     @property
     def secrets(self) -> SecretRegistry:
