@@ -1,0 +1,250 @@
+# Acceptance Criteria Traceability Matrix
+
+This document maps every acceptance criterion from the user story to the
+file(s) and test(s) that satisfy it. **Update this when you add or change an
+AC implementation** — it's the single source of truth for the comparison
+review with the TypeScript implementation.
+
+Status legend: ✅ done · 🚧 in progress · ⏳ planned · ❌ blocked
+
+---
+
+## Functional ACs
+
+| AC | Requirement | Status | Implementation | Tests |
+|---|---|---|---|---|
+| AC-F1 | Server starts via `python -m`; exposes tools over stdio + Streamable HTTP | ⏳ Phase 4/7 | `__main__.py`, `transport/` | _pending_ |
+| AC-F2 | Pydantic v2 validates all tool inputs; structured MCP errors | ⏳ Phase 4 | `tools/*` schemas | _pending_ |
+| AC-F3 | Output uses bson Extended JSON + untrusted-data delimiters | ⏳ Phase 3 | `security/untrusted_data.py` | _pending_ |
+
+---
+
+## OWASP MCP Top 10
+
+### MCP01 — Token Mismanagement & Secret Exposure (AC-S01)
+
+> All secrets loaded via pydantic-settings from env only; never written to logs;
+> verified by a redaction test that greps captured log output for the secret;
+> SecretRedactor strips registered secrets from messages + extras.
+
+| Implementation | Tests |
+|---|---|
+| `config/settings.py` — every credential field is `SecretStr` | `tests/unit/test_settings.py::TestSecretStrSafety` |
+| `logging/redaction.py` — `SecretRedactor`, `SecretRegistry` | `tests/unit/test_redaction.py` |
+| `logging/setup.py` — redactor wired before JSONRenderer | `tests/unit/test_redaction.py::TestEndToEndRedaction` |
+
+Status: ✅ infrastructure in place. Final box (capture log of a real tool call and grep for the secret) lands in **Phase 4**.
+
+---
+
+### MCP02 — Privilege Escalation via Scope Creep (AC-S02)
+
+> Every tool declares `operation_type` in `{metadata, read}`; pytest asserts the
+> registry has no forbidden ops; runtime guard raises on forbidden registration.
+
+| Implementation | Tests |
+|---|---|
+| `tools/_registry.py` (phase 3) — registration guard | ⏳ |
+| `scripts/check_no_destructive.sh` — CI grep gate as belt-and-braces | runs in `make security` |
+
+Status: ⏳ Phase 3.
+
+---
+
+### MCP03 — Tool Poisoning (AC-S03)
+
+> `wrap_untrusted_data` helper with random per-call delimiters and warning;
+> linter check that every DB-content tool uses it; accuracy/prompt-eval tests
+> against Claude + GPT.
+
+| Implementation | Tests |
+|---|---|
+| `security/untrusted_data.py` (phase 3) | ⏳ |
+| Pre-commit hook / ruff rule asserting helper usage | ⏳ |
+| `tests/prompt_eval/` against Claude + GPT | ⏳ Phase 5 |
+
+Status: ⏳ Phase 3 (helper), Phase 5 (eval suite).
+
+---
+
+### MCP04 — Software Supply Chain (AC-S04)
+
+> Deps pinned in `uv.lock` (committed); CI runs `pip-audit` + `pip-licenses` on
+> every PR and fails on HIGH/CRITICAL; CycloneDX SBOM on release; container
+> signed with cosign; Dependabot weekly.
+
+| Implementation | Tests |
+|---|---|
+| `pyproject.toml` (pinned ranges) + `uv.lock` (committed after first `uv sync`) | — |
+| `.github/workflows/ci.yml` — `pip-audit --strict`, `pip-licenses`, CycloneDX | runs on PR |
+| `.github/dependabot.yml` — weekly Python + Actions updates | — |
+| `.github/workflows/release.yml` — cosign signing (phase 11) | ⏳ |
+
+Status: ✅ everything except cosign/SLSA (Phase 11).
+
+---
+
+### MCP05 — Command Injection & Execution (AC-S05)
+
+> No `subprocess` / `os.system` / `eval` / `exec` in runtime; enforced by CI;
+> all queries native dict/BSON, no string concat; query timeouts via `maxTimeMS`
+> with global cap; pydantic models `extra='forbid'`.
+
+| Implementation | Tests |
+|---|---|
+| `pyproject.toml` — ruff `S` ruleset enabled, includes S102/S307/S602-S607 | CI `make lint` |
+| `pyproject.toml` — bandit configured | CI `make security` |
+| Settings `model_config = extra='forbid'` | `tests/unit/test_settings.py` |
+| `tools/_runner.py` (phase 3) — wraps every find/aggregate with `maxTimeMS` | ⏳ |
+
+Status: 🚧 lint gates in place; runtime helpers in Phase 3.
+
+---
+
+### MCP06 — Prompt Injection via Contextual Payloads (AC-S06)
+
+> ⚠ OWASP renamed this from "Intent Flow Subversion" during the beta.
+
+> `elicitation.request_confirmation()` returns False and refuses execution when
+> the client doesn't advertise the elicitation capability. Infrastructure
+> exists even though no destructive tool ships in v1. Telemetry event
+> `tool.confirmation_required` on the refusal path.
+
+| Implementation | Tests |
+|---|---|
+| `security/elicitation.py` (phase 8) | ⏳ |
+| `EventID.TOOL_CONFIRMATION_REQUIRED` — already in `logging/events.py` | ✅ |
+
+Status: ⏳ Phase 8.
+
+---
+
+### MCP07 — Insufficient AuthN/AuthZ (AC-S07)
+
+> HTTP transport requires `Authorization: Bearer <jwt>`; OIDC discovery; JWKS
+> cached with TTL; required scopes per `operation_type`; 401 with proper
+> `WWW-Authenticate`; 403 on insufficient scope; refuses to start with
+> non-loopback HTTP without OAUTH_ISSUER; integration test with mock OIDC.
+
+| Implementation | Tests |
+|---|---|
+| `config/settings.py::_validate_oauth_required_for_remote_http` | `tests/unit/test_settings.py::TestOauthStartupGate` |
+| `transport/oauth.py` (phase 7) — JWKS fetch + JWT validation | ⏳ |
+| `tests/integration/test_oauth_mock_oidc.py` (phase 7) | ⏳ |
+
+Status: 🚧 startup gate done; runtime validation in Phase 7.
+
+---
+
+### MCP08 — Lack of Audit and Telemetry (AC-S08)
+
+> structlog JSON; every tool invocation logs `tool_name`, `operation_type`,
+> `duration_ms`, `success`, `error_class`, `mcp_session_id`, `auth_sub`;
+> OpenTelemetry traces with same attributes; `EventID` centralized; startup
+> and config events also logged.
+
+| Implementation | Tests |
+|---|---|
+| `logging/setup.py`, `logging/events.py` | `tests/unit/test_redaction.py` (verifies JSON output) |
+| `tools/_runner.py` (phase 3) — wraps every tool call with the standard fields | ⏳ |
+| `logging/setup.py::configure_tracing` + startup span in `__main__.py` (phase 2) | `tests/unit/test_tracing.py` |
+
+Status: 🚧 JSON pipeline + EventID + OTel SDK wiring + startup span done; per-tool wrapper still pending in Phase 3.
+
+---
+
+### MCP09 — Shadow MCP Servers (AC-S09)
+
+> Single supported install path = signed container image; README states no
+> `pip install` for end users; image labels include `org.opencontainers.image.source`;
+> SLSA L3 build provenance attestation.
+
+| Implementation | Tests |
+|---|---|
+| `README.md` — IMPORTANT callout at top | ✅ |
+| `deploy/docker/Dockerfile` (phase 10) — OCI labels, distroless final | ⏳ |
+| `.github/workflows/release.yml` — cosign + SLSA provenance (phase 11) | ⏳ |
+
+Status: ✅ README statement done; container in Phase 10, signing in Phase 11.
+
+---
+
+### MCP10 — Context Injection & Over-Sharing (AC-S10)
+
+> No module-level mutable state; per-request `Session` with its own
+> `MongoClient`, `SecretRegistry`, request-scoped logger context; pytest test
+> runs two concurrent sessions with different connection strings and asserts
+> no log cross-contamination.
+
+| Implementation | Tests |
+|---|---|
+| `session/session.py` (phase 3) | ⏳ |
+| `logging/setup.py` — `structlog.contextvars` in processor chain | ✅ (infrastructure) |
+| `tests/integration/test_concurrent_sessions.py` (phase 3) | ⏳ |
+
+Status: 🚧 logging contextvars in place; Session class in Phase 3.
+
+---
+
+## Custom requirements
+
+### AC-C1 — No destructive code paths
+
+> No code paths implement `deleteMany`, `dropCollection`, `dropDatabase`,
+> `dropIndex`, `deleteDeployment`, or stream teardown. Tool-registration code
+> raises if any tool declares `operation_type='delete'`. CI grep step fails
+> the build if forbidden patterns appear in `src/`.
+
+| Implementation | Tests |
+|---|---|
+| `scripts/check_no_destructive.sh` — CI grep gate | `make security` and CI workflow |
+| `tools/_registry.py` (phase 3) — runtime guard | ⏳ |
+
+Status: ✅ grep gate; runtime guard in Phase 3.
+
+---
+
+### AC-C2 — X.509-only connection strings
+
+> Startup parses URI with `pymongo.uri_parser` and rejects: non-empty username,
+> non-empty password, missing `authMechanism=MONGODB-X509`, `authSource ≠ $external`,
+> `tls ≠ true`, missing `tlsCertificateKeyFile`. File existence at path is NOT
+> required (Azure mounts late). Unit-tested with matrix.
+
+| Implementation | Tests |
+|---|---|
+| `config/connection_string.py` | `tests/unit/test_connection_string.py` (full matrix) |
+| `config/settings.py::_validate_x509` | `tests/unit/test_settings.py::TestX509GateAtLoadTime` |
+
+Status: ✅ **Done.**
+
+---
+
+## Operational
+
+| AC | Requirement | Status |
+|---|---|---|
+| AC-O1 | Multi-stage Dockerfile, distroless, non-root, no shell | ⏳ Phase 10 |
+| AC-O2 | Helm/Kustomize example for AKS with CSI cert mounting | ⏳ Phase 10 |
+| AC-O3 | `/healthz` + `/readyz` (gated on JWKS + Mongo ping) | ⏳ Phase 9 |
+| AC-O4 | `/metrics` Prometheus with tool latency + auth failure counters | ⏳ Phase 9 |
+
+---
+
+## Phase summary
+
+| Phase | Status |
+|---|---|
+| 0. Foundations (pyproject, CI, lint) | ✅ |
+| 1. Config + secrets + X.509 + logging skeleton | ✅ |
+| 2. Telemetry (full OTel) | ✅ |
+| 3. Session + untrusted-data + registration guard | ⏳ |
+| 4. First read tool end-to-end | ⏳ |
+| 5. Remaining Mongo tools | ⏳ |
+| 6. Atlas client + tools | ⏳ |
+| 7. HTTP transport + OAuth | ⏳ |
+| 8. Elicitation infra | ⏳ |
+| 9. Operational endpoints | ⏳ |
+| 10. Container + Helm | ⏳ |
+| 11. Supply chain signing | ⏳ |
+| 12. Traceability + comparison doc | ⏳ |
