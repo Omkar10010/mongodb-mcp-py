@@ -22,6 +22,7 @@ import inspect
 from typing import Any
 
 from fastmcp import FastMCP
+from fastmcp.server.auth import AccessToken
 from fastmcp.server.auth.providers.jwt import JWTVerifier
 from fastmcp.tools.base import Tool as FastMCPTool
 from fastmcp.utilities.authorization import AuthCheck, require_scopes
@@ -29,9 +30,27 @@ from pydantic import BaseModel
 from pydantic.fields import PydanticUndefined
 
 from mongodb_mcp_py.config.settings import Settings
+from mongodb_mcp_py.logging.metrics import record_auth_failure
 from mongodb_mcp_py.session import Session
 from mongodb_mcp_py.tools import ToolRegistry, run_tool
 from mongodb_mcp_py.tools._tool import Tool
+
+
+class _CountingJWTVerifier(JWTVerifier):
+    """JWTVerifier subclass that increments the AC-O4 auth-failure counter.
+
+    ``verify_token`` returns ``None`` whenever the token is rejected
+    (bad signature, expired, audience mismatch, etc.) — we don't try to
+    distinguish which reason here. The structured-logging side already
+    captures the "why" via the parent class; the metric is for "is the
+    server suddenly seeing a wall of 401s?" alerting.
+    """
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        result = await super().verify_token(token)
+        if result is None:
+            record_auth_failure()
+        return result
 
 
 def _params_from_input_model(
@@ -127,7 +146,7 @@ def _build_oauth_provider(settings: Settings) -> JWTVerifier | None:
     if not settings.oauth_issuer or not settings.oauth_audience:
         return None
     issuer = settings.oauth_issuer.rstrip("/")
-    return JWTVerifier(
+    return _CountingJWTVerifier(
         jwks_uri=f"{issuer}/.well-known/jwks.json",
         issuer=issuer,
         audience=settings.oauth_audience,
@@ -173,7 +192,15 @@ def build_fastmcp_server(
     Per-tool scope checks (``mcp:read`` / ``mcp:metadata``) attach only
     when OAuth is in play — otherwise the no-auth dev path (stdio without
     a configured issuer) would fail every tool call on a missing token.
+
+    Operational HTTP routes (``/healthz``, ``/readyz``, ``/metrics``) get
+    attached regardless of transport. Stdio just ignores them; HTTP
+    serves them under the same Starlette app as ``/mcp``.
     """
+    # Local import to avoid a circular dependency: operational imports
+    # ``Session`` which transitively imports this module's bridge target.
+    from mongodb_mcp_py.transport.operational import add_operational_routes
+
     oauth_provider = _build_oauth_provider(settings)
     server: FastMCP = FastMCP(name, auth=oauth_provider)
     for our_tool in registry:
@@ -187,4 +214,5 @@ def build_fastmcp_server(
             callable_fn, name=our_tool.name, auth=auth_check,
         )
         server.add_tool(mcp_tool)
+    add_operational_routes(server, settings)
     return server

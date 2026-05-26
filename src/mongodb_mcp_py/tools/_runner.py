@@ -32,6 +32,7 @@ from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 
 from mongodb_mcp_py.logging.events import EventID
+from mongodb_mcp_py.logging.metrics import record_tool_duration
 from mongodb_mcp_py.security import wrap_untrusted_data
 from mongodb_mcp_py.session import Session
 from mongodb_mcp_py.tools._registry import (
@@ -121,6 +122,10 @@ def run_tool(
             span.set_attribute("error_class", type(exc).__name__)
             span.record_exception(exc)
             span.set_status(Status(StatusCode.ERROR, str(exc)))
+            record_tool_duration(
+                tool.name, tool.operation_type, duration_ms / 1000.0,
+                success=False,
+            )
             log.exception(
                 EventID.TOOL_FAILED,
                 duration_ms=duration_ms,
@@ -132,6 +137,10 @@ def run_tool(
 
         duration_ms = round((time.perf_counter() - started) * 1000, 3)
         span.set_attribute("duration_ms", duration_ms)
+        record_tool_duration(
+            tool.name, tool.operation_type, duration_ms / 1000.0,
+            success=True,
+        )
         log.info(
             EventID.TOOL_COMPLETED,
             duration_ms=duration_ms,
