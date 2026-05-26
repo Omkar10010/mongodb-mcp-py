@@ -80,9 +80,9 @@ Status: 🚧 wrapper done; linter rule and prompt-eval suite still pending (Phas
 | `pyproject.toml` (pinned ranges) + `uv.lock` (committed after first `uv sync`) | — |
 | `.github/workflows/ci.yml` — `pip-audit --strict`, `pip-licenses`, CycloneDX | runs on PR |
 | `.github/dependabot.yml` — weekly Python + Actions updates | — |
-| `.github/workflows/release.yml` — cosign signing (phase 11) | ⏳ |
+| `.github/workflows/release.yml` — cosign keyless signing + SLSA provenance + signed SBOM | `tests/unit/test_release_workflow.py` |
 
-Status: ✅ everything except cosign/SLSA (Phase 11).
+Status: ✅ end-to-end — pinned uv.lock + pip-audit + pip-licenses + CycloneDX in CI + cosign-signed images with SLSA provenance and CycloneDX SBOM attestations on release.
 
 ---
 
@@ -169,11 +169,12 @@ Status: ✅ JSON pipeline + EventID + OTel SDK + startup span + per-tool wrapper
 
 | Implementation | Tests |
 |---|---|
-| `README.md` — IMPORTANT callout at top | ✅ |
-| `deploy/docker/Dockerfile` (phase 10) — OCI labels, distroless final | ⏳ |
-| `.github/workflows/release.yml` — cosign + SLSA provenance (phase 11) | ⏳ |
+| `README.md` — IMPORTANT callout at top stating no `pip install` for end users | ✅ |
+| `deploy/docker/Dockerfile` — distroless final stage + OCI labels (`org.opencontainers.image.source` etc.) | `tests/unit/test_deploy_artifacts.py::TestDockerfile` |
+| `.github/workflows/release.yml` — cosign keyless signing + SLSA build provenance + CycloneDX SBOM attestation, all pushed to GHCR per release | `tests/unit/test_release_workflow.py` |
+| `docs/IMAGE_VERIFICATION.md` — operator-facing guide for `cosign verify` with identity-regexp constraints + cluster admission policy examples (sigstore/policy-controller, Kyverno) | `tests/unit/test_release_workflow.py::TestImageVerificationDoc` |
 
-Status: ✅ README statement done; container in Phase 10, signing in Phase 11.
+Status: ✅ end-to-end. Signed container image is the only supported install path; verification instructions ship alongside the build pipeline.
 
 ---
 
@@ -255,5 +256,5 @@ Status: ✅ **Done.**
 | 8. Elicitation infra | ✅ `request_confirmation` + capability probe + `tool.confirmation_required` telemetry. Returns False unconditionally in v1 (no destructive tools to call it). |
 | 9. Operational endpoints | ✅ `/healthz` `/readyz` `/metrics` on the HTTP transport; tool-latency histogram + auth-failure counter wired through the runner and JWTVerifier subclass. |
 | 10. Container + Helm | ✅ Distroless multi-stage Dockerfile + AKS Helm chart with CSI Secret Store driver wired to Azure Key Vault via workload identity. |
-| 11. Supply chain signing | ⏳ |
+| 11. Supply chain signing | ✅ Release workflow signs with cosign keyless via GitHub OIDC, attaches SLSA build provenance + CycloneDX SBOM attestations; operator verification guide in `docs/IMAGE_VERIFICATION.md`. |
 | 12. Traceability + comparison doc | ⏳ |

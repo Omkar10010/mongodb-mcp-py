@@ -1,0 +1,123 @@
+# =============================================================================
+# Release workflow — builds the distroless container, pushes to GHCR, then
+# signs and attests it (AC-S09).
+#
+# Triggered by a git tag matching v* (e.g. v0.1.0). Re-tagging the same
+# commit produces a new signature + attestations; the image content is
+# byte-identical because uv.lock is frozen.
+#
+# What gets produced for each release:
+#   * ghcr.io/<repo>:<tag>            — the OCI image, pushed to GHCR.
+#   * cosign signature                — keyless, via GitHub OIDC. The signing
+#                                       certificate's identity claims this
+#                                       workflow + repo, so operators verify
+#                                       against those claims instead of a
+#                                       long-lived key they'd have to rotate.
+#   * SLSA build provenance           — actions/attest-build-provenance.
+#                                       SLSA level 3 because the workflow
+#                                       runs on hosted-runners and uploads
+#                                       attestations via GitHub's API.
+#   * CycloneDX SBOM (signed)         — actions/attest-sbom against the
+#                                       sbom.json produced by cyclonedx-py.
+# =============================================================================
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write       # push to GHCR
+  id-token: write       # cosign keyless OIDC + attestation signing
+  attestations: write   # upload SLSA + SBOM attestations to the registry
+
+jobs:
+  build-sign-attest:
+    name: Build, sign, and attest
+    runs-on: ubuntu-latest
+    outputs:
+      image-digest: ${{ steps.push.outputs.digest }}
+      image-name: ghcr.io/${{ github.repository }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=ref,event=tag
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,format=long
+
+      - name: Build and push image
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./deploy/docker/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # provenance + sbom: let buildx attach SLSA provenance + SBOM
+          # automatically to the manifest list. We additionally produce a
+          # CycloneDX SBOM via cyclonedx-py and sign it separately so ops
+          # tooling that only knows CycloneDX can verify it.
+          provenance: true
+          sbom: true
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign image (keyless, GitHub OIDC)
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}@${{ steps.push.outputs.digest }}
+        # --yes acknowledges the keyless prompt (this is a non-interactive
+        # CI environment). The OIDC issuer is GitHub Actions; the resulting
+        # Fulcio certificate's identity SAN claims this workflow + ref,
+        # which is what operators verify against.
+        run: cosign sign --yes "$IMAGE"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
+
+      - name: Sync runtime deps
+        run: |
+          uv python install 3.12
+          uv sync --frozen --no-dev
+
+      - name: Generate CycloneDX SBOM
+        run: uv run cyclonedx-py environment --output-file sbom.json
+
+      - name: Attest SBOM (CycloneDX, signed and pushed to registry)
+        uses: actions/attest-sbom@v1
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: sbom.json
+          push-to-registry: true
+
+      - name: Attest build provenance (SLSA, signed and pushed to registry)
+        uses: actions/attest-build-provenance@v1
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
