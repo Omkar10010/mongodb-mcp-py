@@ -15,7 +15,7 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · ❌ blocked
 |---|---|---|---|---|
 | AC-F1 | Server starts via `python -m`; exposes tools over stdio + Streamable HTTP | 🚧 tool + runner layer ready; FastMCP transport wiring in Phase 7 | `__main__.py`, `tools/list_databases.py`, `tools/_runner.py`, `transport/` | `tests/unit/test_list_databases.py`, `tests/unit/test_runner.py` |
 | AC-F2 | Pydantic v2 validates all tool inputs; structured MCP errors | 🚧 input-model validation in place; MCP error envelope shaping in Phase 7 | `tools/_tool.py::Tool.__call__`, `tools/list_databases.py::ListDatabasesInput` | `tests/unit/test_list_databases.py::TestInputModel`, `TestToolDispatch::test_validation_error_on_extra_kwarg` |
-| AC-F3 | Output uses bson Extended JSON + untrusted-data delimiters | 🚧 untrusted-data wrapper done; bson Extended JSON encoder swap lands with first Mongo-bson-typed tool output | `security/untrusted_data.py` | `tests/unit/test_untrusted_data.py` |
+| AC-F3 | Output uses bson Extended JSON + untrusted-data delimiters | ✅ wrapper emits Extended JSON v2 RELAXED via `bson.json_util.default`; ObjectId/datetime/Decimal128/Regex/Int64/Timestamp preserve their type identity | `security/untrusted_data.py` | `tests/unit/test_untrusted_data.py::TestBsonExtendedJson` |
 
 ---
 

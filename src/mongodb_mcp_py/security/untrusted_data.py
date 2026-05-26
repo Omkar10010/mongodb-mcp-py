@@ -28,6 +28,11 @@ import json
 import secrets
 from typing import Any, Final
 
+from bson.json_util import (
+    RELAXED_JSON_OPTIONS,
+    default as _bson_default,
+)
+
 # 8 bytes → 16 hex chars → 64 bits of entropy. Collision-resistant for the
 # lifetime of any reasonable tool call.
 _TOKEN_BYTES: Final[int] = 8
@@ -40,13 +45,35 @@ _WARNING: Final[str] = (
 )
 
 
+def _serialize_default(obj: Any) -> Any:
+    """``json.dumps`` default function (AC-F3).
+
+    Tries bson Extended JSON v2 (RELAXED mode) first so MongoDB-native types
+    keep their identity in the wire format:
+
+      * ``ObjectId`` → ``{"$oid": "..."}``
+      * ``datetime`` → ``{"$date": "2026-05-26T17:06:00Z"}``
+      * ``Decimal128`` → ``{"$numberDecimal": "..."}``
+      * ``int64``/``Regex``/``Binary``/``Timestamp`` likewise
+
+    Anything bson doesn't know about falls back to ``str(obj)`` so the
+    wrapper never raises on an unrecognized type — the alternative would be
+    a tool failure cascading into the runner's error path purely over a log
+    of a custom dataclass field.
+    """
+    try:
+        return _bson_default(obj, RELAXED_JSON_OPTIONS)
+    except TypeError:
+        return str(obj)
+
+
 def wrap_untrusted_data(data: Any) -> str:
     """Wrap ``data`` in a tagged, randomized delimiter pair with a warning.
 
     Strings pass through verbatim (no JSON quoting); other types go through
-    ``json.dumps`` with ``default=str`` so non-JSON-serializable values
-    (datetimes, ObjectId, custom objects) degrade to their ``str()`` form
-    rather than raising.
+    ``json.dumps`` with the bson-aware default function above so MongoDB
+    types preserve their Extended JSON form (AC-F3) and unknown types
+    degrade to ``str()`` rather than raising.
 
     Args:
         data: Tool output to wrap. Any type.
@@ -54,7 +81,9 @@ def wrap_untrusted_data(data: Any) -> str:
     Returns:
         A string ready to ship back to the MCP client as text content.
     """
-    payload = data if isinstance(data, str) else json.dumps(data, default=str)
+    payload = (
+        data if isinstance(data, str) else json.dumps(data, default=_serialize_default)
+    )
     token = secrets.token_hex(_TOKEN_BYTES)
     return (
         f"<UNTRUSTED_DATA_{token}>\n"

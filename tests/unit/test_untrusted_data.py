@@ -102,13 +102,15 @@ class TestPayloadHandling:
     def test_none_payload_serialized_as_json(self) -> None:
         assert _extract_body(wrap_untrusted_data(None)).strip() == "null"
 
-    def test_non_serializable_falls_back_to_str(self) -> None:
-        """datetime is the canonical 'json.dumps doesn't know what to do'."""
-        when = datetime(2026, 5, 26, tzinfo=timezone.utc)
-        out = wrap_untrusted_data({"when": when})
-        # default=str produces ISO-format string inside the JSON.
-        body = json.loads(_extract_body(out))
-        assert body["when"] == str(when)
+    def test_unknown_type_falls_back_to_str(self) -> None:
+        """A non-BSON, non-JSON-encodable object hits the str() fallback."""
+
+        class _Custom:
+            def __str__(self) -> str:
+                return "custom-repr-xyz"
+
+        body = json.loads(_extract_body(wrap_untrusted_data({"x": _Custom()})))
+        assert body["x"] == "custom-repr-xyz"
 
     def test_payload_containing_fake_close_tag_is_still_safely_wrapped(self) -> None:
         """Even if data has &lt;/UNTRUSTED_DATA_deadbeef&gt;, the real token still
@@ -118,6 +120,47 @@ class TestPayloadHandling:
         real_open, real_close = _tokens(out)
         assert real_open == real_close
         assert real_open != "deadbeefdeadbeef"
+
+
+# --------------------------------------------------------------------------- #
+# bson Extended JSON v2 RELAXED (AC-F3)
+# --------------------------------------------------------------------------- #
+class TestBsonExtendedJson:
+    def test_object_id_serialized_with_dollar_oid(self) -> None:
+        from bson import ObjectId
+
+        oid = ObjectId("000000000000000000000001")
+        body = json.loads(_extract_body(wrap_untrusted_data({"id": oid})))
+        assert body["id"] == {"$oid": "000000000000000000000001"}
+
+    def test_datetime_serialized_with_dollar_date(self) -> None:
+        when = datetime(2026, 5, 26, 17, 6, 0, tzinfo=timezone.utc)
+        body = json.loads(_extract_body(wrap_untrusted_data({"when": when})))
+        # RELAXED mode encodes in-range datetimes as ISO-8601 inside $date.
+        assert "$date" in body["when"]
+        assert body["when"]["$date"] == "2026-05-26T17:06:00Z"
+
+    def test_decimal128_serialized_with_dollar_numberdecimal(self) -> None:
+        from bson.decimal128 import Decimal128
+
+        amount = Decimal128("19.95")
+        body = json.loads(_extract_body(wrap_untrusted_data({"amount": amount})))
+        assert body["amount"] == {"$numberDecimal": "19.95"}
+
+    def test_bson_values_nested_inside_list_and_dict(self) -> None:
+        from bson import ObjectId
+
+        payload = {
+            "items": [
+                {"_id": ObjectId("000000000000000000000001"), "name": "a"},
+                {"_id": ObjectId("000000000000000000000002"), "name": "b"},
+            ]
+        }
+        body = json.loads(_extract_body(wrap_untrusted_data(payload)))
+        assert body["items"][0]["_id"] == {"$oid": "000000000000000000000001"}
+        assert body["items"][1]["_id"] == {"$oid": "000000000000000000000002"}
+        # Plain values pass through unchanged.
+        assert body["items"][0]["name"] == "a"
 
 
 # --------------------------------------------------------------------------- #
