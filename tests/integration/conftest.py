@@ -43,3 +43,42 @@ def mongo_container() -> Iterator[Any]:
             container.stop()
         except Exception:  # noqa: BLE001 — teardown is best-effort
             pass
+
+
+@pytest.fixture(scope="session")
+def seeded_mongo_url(mongo_container: Any) -> Iterator[str]:
+    """Mongo with a small read-only dataset in the ``test`` database.
+
+    Seeded once per session; tests assume the data exists. Teardown drops
+    the whole DB so re-runs don't accumulate duplicate-index errors.
+
+    Schema (loose):
+
+      * ``test.users`` — 3 docs with ``name`` (str) and ``age`` (int), plus
+        sparse ``email`` (str) and ``active`` (bool); unique-sparse index on
+        ``email``.
+      * ``test.events`` — 2 docs with a ``type`` field.
+    """
+    from pymongo import MongoClient
+
+    url = mongo_container.get_connection_url()
+    client = MongoClient(url)
+    try:
+        db = client["test"]
+        db["users"].insert_many(
+            [
+                {"name": "alice", "age": 30, "email": "a@x.com"},
+                {"name": "bob", "age": 25, "active": True},
+                {"name": "carol", "age": 28, "email": "c@x.com"},
+            ]
+        )
+        db["events"].insert_many(
+            [{"type": "login"}, {"type": "logout"}]
+        )
+        db["users"].create_index("email", unique=True, sparse=True)
+        yield url
+    finally:
+        try:
+            client.drop_database("test")
+        finally:
+            client.close()

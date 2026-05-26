@@ -10,7 +10,6 @@ Skipped when Docker isn't available — see ``tests/integration/conftest.py``.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -24,36 +23,6 @@ from mongodb_mcp_py.tools.db_stats import db_stats
 from mongodb_mcp_py.tools.list_collections import list_collections
 
 pytestmark = [pytest.mark.integration, pytest.mark.security]
-
-
-@pytest.fixture(scope="session")
-def seeded_mongo_url(mongo_container: Any) -> Iterator[str]:
-    """Insert a small read-only dataset into the ``test`` database.
-
-    All metadata tools query this database. Cleanup drops the whole DB at
-    session end so re-runs don't accumulate duplicate index errors.
-    """
-    url = mongo_container.get_connection_url()
-    client = MongoClient(url)
-    try:
-        db = client["test"]
-        db["users"].insert_many(
-            [
-                {"name": "alice", "age": 30, "email": "a@x.com"},
-                {"name": "bob", "age": 25, "active": True},
-                {"name": "carol", "age": 28, "email": "c@x.com"},
-            ]
-        )
-        db["events"].insert_many(
-            [{"type": "login"}, {"type": "logout"}]
-        )
-        db["users"].create_index("email", unique=True, sparse=True)
-        yield url
-    finally:
-        try:
-            client.drop_database("test")
-        finally:
-            client.close()
 
 
 @pytest.fixture

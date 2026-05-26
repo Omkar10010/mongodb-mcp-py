@@ -244,7 +244,7 @@ Status: ✅ **Done.**
 | 2. Telemetry (full OTel) | ✅ |
 | 3. Session + untrusted-data + registration guard | ✅ (infra) — concurrent-sessions integration test + ruff rules for wrap_untrusted_data / maxTimeMS deferred to Phase 4 alongside the first tools |
 | 4. First read tool end-to-end | ✅ list-databases tool + run_tool envelope + testcontainers integration test + real-Mongo redaction test |
-| 5. Remaining Mongo tools | 🚧 4/8 shipped — metadata wave (list-collections, collection-indexes, db-stats, collection-schema). Read wave (find, aggregate, count, explain) plus the Session/bson-Extended-JSON foundation refactor still pending. |
+| 5. Remaining Mongo tools | 🚧 6/8 shipped — metadata wave (list-collections, collection-indexes, db-stats, collection-schema), bson Extended JSON foundation (AC-F3), and count + explain. find + aggregate still pending. |
 | 6. Atlas client + tools | ⏳ |
 | 7. HTTP transport + OAuth | ⏳ |
 | 8. Elicitation infra | ⏳ |
