@@ -113,6 +113,62 @@ class TestSecretRedactor:
 
 
 # --------------------------------------------------------------------------- #
+# Per-session registry (AC-S10): the redactor unions the global registry with
+# whatever per-session registry is bound via bind_session_registry.
+# --------------------------------------------------------------------------- #
+class TestSessionRegistryBinding:
+    def test_session_registry_is_consulted_inside_binding(
+        self, reset_secret_registry: None,
+    ) -> None:
+        from mongodb_mcp_py.logging.redaction import bind_session_registry
+
+        session_secret = "session_only_secret_value"
+        session_reg = SecretRegistry()
+        session_reg.register(session_secret)
+        redactor = SecretRedactor(get_global_registry())
+
+        with bind_session_registry(session_reg):
+            out = redactor(None, "info", {"event": "x", "v": session_secret})
+        assert out["v"] == REDACTED
+
+    def test_session_registry_not_consulted_after_binding_exits(
+        self, reset_secret_registry: None,
+    ) -> None:
+        from mongodb_mcp_py.logging.redaction import bind_session_registry
+
+        session_secret = "session_only_secret_value_long_enough"
+        session_reg = SecretRegistry()
+        session_reg.register(session_secret)
+        redactor = SecretRedactor(get_global_registry())
+
+        with bind_session_registry(session_reg):
+            pass
+        out = redactor(None, "info", {"event": "x", "v": session_secret})
+        assert out["v"] == session_secret  # not redacted post-binding
+
+    def test_global_and_session_secrets_both_redacted(
+        self, reset_secret_registry: None,
+    ) -> None:
+        from mongodb_mcp_py.logging.redaction import bind_session_registry
+
+        global_secret = "global_secret_value_aaaaa"
+        session_secret = "session_secret_value_bbbbb"
+        get_global_registry().register(global_secret)
+
+        session_reg = SecretRegistry()
+        session_reg.register(session_secret)
+        redactor = SecretRedactor(get_global_registry())
+
+        with bind_session_registry(session_reg):
+            out = redactor(
+                None, "info",
+                {"event": "x", "g": global_secret, "s": session_secret},
+            )
+        assert out["g"] == REDACTED
+        assert out["s"] == REDACTED
+
+
+# --------------------------------------------------------------------------- #
 # End-to-end: configure logging, emit, capture stdout, grep
 # --------------------------------------------------------------------------- #
 class TestEndToEndRedaction:

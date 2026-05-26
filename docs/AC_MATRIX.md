@@ -178,11 +178,12 @@ Status: ✅ README statement done; container in Phase 10, signing in Phase 11.
 
 | Implementation | Tests |
 |---|---|
-| `session/session.py` (phase 3) | ⏳ |
+| `session/session.py` — per-request `Session` (MongoClient + SecretRegistry + contextvars) | `tests/unit/test_session.py` |
+| `logging/redaction.py::bind_session_registry` + `SecretRedactor` union | `tests/unit/test_redaction.py::TestSessionRegistryBinding`, `tests/unit/test_session.py::TestConcurrentSessionIsolation` |
 | `logging/setup.py` — `structlog.contextvars` in processor chain | ✅ (infrastructure) |
-| `tests/integration/test_concurrent_sessions.py` (phase 3) | ⏳ |
+| `tests/integration/test_concurrent_sessions.py` (phase 3, testcontainers) | ⏳ |
 
-Status: 🚧 logging contextvars in place; Session class in Phase 3.
+Status: 🚧 Session class + per-session redaction done; testcontainers concurrent-sessions integration test still pending.
 
 ---
 

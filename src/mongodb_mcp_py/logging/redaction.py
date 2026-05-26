@@ -21,6 +21,9 @@ Design notes
 from __future__ import annotations
 
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, Final
 
 REDACTED: Final[str] = "***REDACTED***"
@@ -55,8 +58,39 @@ class SecretRegistry:
             return tuple(sorted(self._secrets, key=len, reverse=True))
 
 
+_CURRENT_SESSION_REGISTRY: ContextVar[SecretRegistry | None] = ContextVar(
+    "mongodb_mcp_py.current_session_registry", default=None
+)
+
+
+@contextmanager
+def bind_session_registry(registry: SecretRegistry) -> Iterator[None]:
+    """Bind ``registry`` as the active per-session registry for this context.
+
+    The redactor reads this contextvar at log time and unions its snapshot with
+    the global registry's. This is what makes AC-S10 isolation real: two
+    concurrent sessions, each with its own connection string, get distinct
+    redaction sets because contextvars are coroutine/thread-local.
+    """
+    token = _CURRENT_SESSION_REGISTRY.set(registry)
+    try:
+        yield
+    finally:
+        _CURRENT_SESSION_REGISTRY.reset(token)
+
+
 class SecretRedactor:
-    """structlog processor that walks an event dict and redacts secret values."""
+    """structlog processor that walks an event dict and redacts secret values.
+
+    Sources its redaction set from two registries:
+      * the global registry passed at construction (process-wide secrets, e.g.
+        the connection string loaded from settings at startup);
+      * the per-session registry bound via :func:`bind_session_registry`
+        (per-request secrets such as OAuth tokens) if one is active.
+
+    Both are read at every log call, so a session that registers a secret
+    mid-flight starts redacting it on the next log line.
+    """
 
     def __init__(self, registry: SecretRegistry) -> None:
         self._registry = registry
@@ -67,10 +101,20 @@ class SecretRedactor:
         _method_name: str,
         event_dict: dict[str, Any],
     ) -> dict[str, Any]:
-        secrets = self._registry.snapshot()
-        if not secrets:
+        global_secrets = self._registry.snapshot()
+        session_registry = _CURRENT_SESSION_REGISTRY.get()
+        session_secrets = (
+            session_registry.snapshot() if session_registry is not None else ()
+        )
+        if not global_secrets and not session_secrets:
             return event_dict
-        return _scrub(event_dict, secrets)  # type: ignore[return-value]
+        # Re-sort the union longest-first. Snapshot already sorts each registry
+        # but unioning them needs a fresh pass so a long session-specific value
+        # is replaced before a shorter global one it might contain.
+        all_secrets = tuple(
+            sorted(set(global_secrets) | set(session_secrets), key=len, reverse=True)
+        )
+        return _scrub(event_dict, all_secrets)  # type: ignore[return-value]
 
 
 def _scrub(value: Any, secrets: tuple[str, ...]) -> Any:
