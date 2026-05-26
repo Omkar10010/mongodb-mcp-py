@@ -1,17 +1,36 @@
 """Entry point for `python -m mongodb_mcp_py` and the console script.
 
-Intentionally thin — it loads settings (which validates AC-C2 + AC-S07 startup
-guards), configures logging, then hands off to the server bootstrap. Any
-configuration error must surface here, before any tool can run.
+Loads settings (validating AC-C2 + AC-S07 startup gates), configures
+logging + tracing, builds the tool registry and the FastMCP transport
+server, then hands the process to ``server.run(transport=...)`` — which
+blocks until the transport shuts down.
+
+Any configuration error surfaces before any tool can run.
 """
 
 from __future__ import annotations
 
 import sys
+from typing import TYPE_CHECKING
 
 from mongodb_mcp_py.config.settings import Settings, SettingsError
 from mongodb_mcp_py.logging.events import EventID
 from mongodb_mcp_py.logging.setup import configure_logging, configure_tracing
+from mongodb_mcp_py.tools._default_registry import build_default_registry
+from mongodb_mcp_py.transport import build_fastmcp_server
+
+if TYPE_CHECKING:
+    from fastmcp import FastMCP
+
+
+def _run_server(server: FastMCP, transport: str) -> None:
+    """Indirection so tests can stub the blocking ``server.run`` call.
+
+    Production calls ``server.run(transport=...)`` directly. Tests
+    monkeypatch this function with a no-op so ``main()`` returns promptly
+    instead of waiting for stdin/HTTP traffic.
+    """
+    server.run(transport=transport)
 
 
 def main() -> int:
@@ -44,8 +63,17 @@ def main() -> int:
             atlas_configured=bool(settings.atlas_client_id),
         )
 
-    log.warning("server.not_yet_implemented",
-                message="Phase 2 boot path. Tool/transport wiring lands in phase 3+.")
+    registry = build_default_registry()
+    server = build_fastmcp_server(settings, registry)
+    log.info(
+        EventID.STARTUP_TRANSPORT_READY,
+        transport=settings.transport,
+        tool_count=len(registry),
+    )
+
+    # Blocks until the transport shuts down. _run_server is an indirection
+    # so tests can stub it.
+    _run_server(server, settings.transport)
     return 0
 
 

@@ -13,7 +13,7 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · ❌ blocked
 
 | AC | Requirement | Status | Implementation | Tests |
 |---|---|---|---|---|
-| AC-F1 | Server starts via `python -m`; exposes tools over stdio + Streamable HTTP | 🚧 tool + runner layer ready; FastMCP transport wiring in Phase 7 | `__main__.py`, `tools/list_databases.py`, `tools/_runner.py`, `transport/` | `tests/unit/test_list_databases.py`, `tests/unit/test_runner.py` |
+| AC-F1 | Server starts via `python -m`; exposes tools over stdio + Streamable HTTP | 🚧 stdio path done (`__main__.py` calls `build_fastmcp_server(...).run(transport=settings.transport)`; all 17 tools registered with their input-model-derived schemas); HTTP transport + OAuth in Phase 7 Slice 2 | `__main__.py`, `transport/fastmcp_server.py`, `tools/_default_registry.py` | `tests/unit/test_fastmcp_bridge.py` |
 | AC-F2 | Pydantic v2 validates all tool inputs; structured MCP errors | 🚧 input-model validation in place; MCP error envelope shaping in Phase 7 | `tools/_tool.py::Tool.__call__`, `tools/list_databases.py::ListDatabasesInput` | `tests/unit/test_list_databases.py::TestInputModel`, `TestToolDispatch::test_validation_error_on_extra_kwarg` |
 | AC-F3 | Output uses bson Extended JSON + untrusted-data delimiters | ✅ wrapper emits Extended JSON v2 RELAXED via `bson.json_util.default`; ObjectId/datetime/Decimal128/Regex/Int64/Timestamp preserve their type identity | `security/untrusted_data.py` | `tests/unit/test_untrusted_data.py::TestBsonExtendedJson` |
 
@@ -249,7 +249,7 @@ Status: ✅ **Done.**
 | 4. First read tool end-to-end | ✅ list-databases tool + run_tool envelope + testcontainers integration test + real-Mongo redaction test |
 | 5. Remaining Mongo tools | ✅ all 8 tools shipped — metadata wave + bson Extended JSON foundation + count + explain + find + aggregate, with collect_capped enforcing per-doc and per-byte caps on cursor outputs. |
 | 6. Atlas client + tools | ✅ AtlasClient + Session.atlas + 8 read tools (list-orgs, list-projects, list-clusters, get-cluster, list-alerts, list-db-users, list-access-list, performance-advisor). respx-mocked wire-level tests cover the call shape, ID-pattern validators prevent path injection, and Session.__enter__ registers atlas_client_secret with the per-session SecretRegistry so the redactor scrubs it. |
-| 7. HTTP transport + OAuth | ⏳ |
+| 7. HTTP transport + OAuth | 🚧 FastMCP bridge + stdio transport in place (17 tools registered; per-call Session from from_settings); HTTP transport + JWTVerifier + mock-OIDC integration test in Slice 2. |
 | 8. Elicitation infra | ⏳ |
 | 9. Operational endpoints | ⏳ |
 | 10. Container + Helm | ⏳ |

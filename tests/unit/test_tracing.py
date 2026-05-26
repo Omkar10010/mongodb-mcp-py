@@ -175,6 +175,16 @@ class TestStartupSpan:
 
         monkeypatch.setattr(main_module, "configure_tracing", patched)
 
+    @staticmethod
+    def _stub_run_server(monkeypatch: pytest.MonkeyPatch) -> None:
+        """Replace __main__'s ``_run_server`` with a no-op so main() returns
+        immediately instead of blocking on the FastMCP transport."""
+        from mongodb_mcp_py import __main__ as main_module
+
+        monkeypatch.setattr(
+            main_module, "_run_server", lambda server, transport: None,
+        )
+
     def test_main_emits_startup_span_for_stdio_transport(
         self,
         clean_env: None,
@@ -187,6 +197,7 @@ class TestStartupSpan:
         monkeypatch.setenv("MDB_MCP_CONNECTION_STRING", valid_x509_uri)
         monkeypatch.setenv("MDB_MCP_TRANSPORT", "stdio")
         self._inject_in_memory_exporter(monkeypatch, memory_exporter)
+        self._stub_run_server(monkeypatch)
 
         assert main() == 0
 
@@ -219,6 +230,7 @@ class TestStartupSpan:
         monkeypatch.setenv("MDB_MCP_TRANSPORT", "http")
         monkeypatch.setenv("MDB_MCP_HTTP_HOST", "127.0.0.1")
         self._inject_in_memory_exporter(monkeypatch, memory_exporter)
+        self._stub_run_server(monkeypatch)
 
         assert main() == 0
 
@@ -250,6 +262,7 @@ class TestStartupSpan:
         monkeypatch.setenv("MDB_MCP_ATLAS_CLIENT_ID", "client-123")
         monkeypatch.setenv("MDB_MCP_ATLAS_CLIENT_SECRET", "shh-supersecret-value")
         self._inject_in_memory_exporter(monkeypatch, memory_exporter)
+        self._stub_run_server(monkeypatch)
 
         assert main() == 0
 
