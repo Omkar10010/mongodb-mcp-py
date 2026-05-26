@@ -118,10 +118,11 @@ Status: ✅ runtime caps in place across every tool that issues a query or comma
 
 | Implementation | Tests |
 |---|---|
-| `security/elicitation.py` (phase 8) | ⏳ |
-| `EventID.TOOL_CONFIRMATION_REQUIRED` — already in `logging/events.py` | ✅ |
+| `security/elicitation.py::request_confirmation` — refuses in v1, distinguishes "client lacks capability" from "v1 stub" in the log's `reason` field | `tests/unit/test_elicitation.py` |
+| `security/elicitation.py::_supports_elicitation` — duck-typed AttributeError-safe capability probe | `tests/unit/test_elicitation.py::TestSupportsElicitation` |
+| `EventID.TOOL_CONFIRMATION_REQUIRED` — emitted on every confirmation attempt | `tests/unit/test_elicitation.py::test_telemetry_event_id_matches_eventid_enum` |
 
-Status: ⏳ Phase 8.
+Status: ✅ helper + telemetry shipped; the wire-level `ctx.elicit(...)` call lands with the first destructive tool (none in v1 by AC-C1).
 
 ---
 
@@ -251,7 +252,7 @@ Status: ✅ **Done.**
 | 5. Remaining Mongo tools | ✅ all 8 tools shipped — metadata wave + bson Extended JSON foundation + count + explain + find + aggregate, with collect_capped enforcing per-doc and per-byte caps on cursor outputs. |
 | 6. Atlas client + tools | ✅ AtlasClient + Session.atlas + 8 read tools (list-orgs, list-projects, list-clusters, get-cluster, list-alerts, list-db-users, list-access-list, performance-advisor). respx-mocked wire-level tests cover the call shape, ID-pattern validators prevent path injection, and Session.__enter__ registers atlas_client_secret with the per-session SecretRegistry so the redactor scrubs it. |
 | 7. HTTP transport + OAuth | ✅ Stdio + Streamable-HTTP transports wired through FastMCP bridge; JWTVerifier auth provider; per-tool scope checks (mcp:read / mcp:metadata); mock-OIDC end-to-end test covering 401 on missing/expired/wrong-aud/bad-sig and auth-pass on valid tokens. |
-| 8. Elicitation infra | ⏳ |
+| 8. Elicitation infra | ✅ `request_confirmation` + capability probe + `tool.confirmation_required` telemetry. Returns False unconditionally in v1 (no destructive tools to call it). |
 | 9. Operational endpoints | ⏳ |
 | 10. Container + Helm | ⏳ |
 | 11. Supply chain signing | ⏳ |
