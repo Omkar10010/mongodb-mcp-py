@@ -14,8 +14,11 @@ from mongodb_mcp_py.tools._default_registry import build_default_registry
 from mongodb_mcp_py.tools.list_databases import list_databases
 from mongodb_mcp_py.transport import build_fastmcp_server
 from mongodb_mcp_py.transport.fastmcp_server import (
+    _build_auth_check_for_operation_type,
     _build_callable,
+    _build_oauth_provider,
     _params_from_input_model,
+    _parse_scopes,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.security]
@@ -174,3 +177,140 @@ class TestBuildFastmcpServer:
             settings, build_default_registry(), name="custom-name",
         )
         assert server.name == "custom-name"
+
+
+# --------------------------------------------------------------------------- #
+# OAuth wiring (Phase 7 slice 2)
+# --------------------------------------------------------------------------- #
+@pytest.fixture
+def oauth_settings(
+    clean_env: None,
+    valid_x509_uri: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Settings:
+    """Settings with OAuth issuer + audience configured."""
+    monkeypatch.setenv("MDB_MCP_CONNECTION_STRING", valid_x509_uri)
+    monkeypatch.setenv("MDB_MCP_TRANSPORT", "stdio")
+    monkeypatch.setenv("MDB_MCP_OAUTH_ISSUER", "https://login.example.com")
+    monkeypatch.setenv("MDB_MCP_OAUTH_AUDIENCE", "mongodb-mcp")
+    return Settings()
+
+
+class TestParseScopes:
+    def test_single_scope(self) -> None:
+        assert _parse_scopes("mcp:read") == ["mcp:read"]
+
+    def test_comma_separated_multiple(self) -> None:
+        assert _parse_scopes("mcp:read,mcp:write") == ["mcp:read", "mcp:write"]
+
+    def test_whitespace_trimmed(self) -> None:
+        assert _parse_scopes(" mcp:read , mcp:write ") == ["mcp:read", "mcp:write"]
+
+    def test_empty_entries_dropped(self) -> None:
+        assert _parse_scopes("mcp:read,,mcp:write") == ["mcp:read", "mcp:write"]
+
+    def test_empty_string_returns_empty_list(self) -> None:
+        assert _parse_scopes("") == []
+
+
+class TestOauthProvider:
+    def test_returns_none_when_issuer_unset(self, settings: Settings) -> None:
+        assert _build_oauth_provider(settings) is None
+
+    def test_constructs_jwt_verifier_when_configured(
+        self, oauth_settings: Settings,
+    ) -> None:
+        from fastmcp.server.auth.providers.jwt import JWTVerifier
+
+        provider = _build_oauth_provider(oauth_settings)
+        assert isinstance(provider, JWTVerifier)
+
+
+class TestAuthCheckForOperationType:
+    def test_read_op_returns_an_auth_check(
+        self, oauth_settings: Settings,
+    ) -> None:
+        check = _build_auth_check_for_operation_type("read", oauth_settings)
+        assert callable(check)
+
+    def test_metadata_op_returns_an_auth_check(
+        self, oauth_settings: Settings,
+    ) -> None:
+        check = _build_auth_check_for_operation_type("metadata", oauth_settings)
+        assert callable(check)
+
+    def test_unknown_op_returns_none(
+        self, oauth_settings: Settings,
+    ) -> None:
+        assert (
+            _build_auth_check_for_operation_type("bogus", oauth_settings) is None
+        )
+
+    def test_read_check_requires_read_scope(
+        self,
+        oauth_settings: Settings,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Run the produced AuthCheck against a synthetic token and verify it
+        rejects when mcp:read isn't present in the scopes."""
+        from fastmcp.server.auth import AccessToken, AuthContext
+
+        check = _build_auth_check_for_operation_type("read", oauth_settings)
+        assert check is not None
+
+        component = MagicMock(name="Tool")
+        # Mock AccessToken — only .scopes is consulted by require_scopes.
+        with_scopes = lambda *s: MagicMock(spec=AccessToken, scopes=list(s))
+
+        # Missing mcp:read → False.
+        ctx_no_scope = AuthContext(token=with_scopes("mcp:metadata"), component=component)
+        assert check(ctx_no_scope) is False
+        # Has mcp:read → True.
+        ctx_has_scope = AuthContext(token=with_scopes("mcp:read"), component=component)
+        assert check(ctx_has_scope) is True
+        # No token → False.
+        ctx_no_token = AuthContext(token=None, component=component)
+        assert check(ctx_no_token) is False
+
+
+class TestBuildFastmcpServerWithAuth:
+    def test_server_auth_is_none_when_oauth_unset(
+        self, settings: Settings,
+    ) -> None:
+        server = build_fastmcp_server(settings, build_default_registry())
+        assert server.auth is None
+
+    def test_server_auth_is_jwt_verifier_when_oauth_configured(
+        self, oauth_settings: Settings,
+    ) -> None:
+        from fastmcp.server.auth.providers.jwt import JWTVerifier
+
+        server = build_fastmcp_server(
+            oauth_settings, build_default_registry(),
+        )
+        assert isinstance(server.auth, JWTVerifier)
+
+    def test_tools_have_auth_check_when_oauth_configured(
+        self, oauth_settings: Settings,
+    ) -> None:
+        """Every registered tool should carry an AuthCheck."""
+        import asyncio
+
+        server = build_fastmcp_server(
+            oauth_settings, build_default_registry(),
+        )
+        tools = asyncio.run(server.list_tools(run_middleware=False))
+        for tool in tools:
+            assert tool.auth is not None, f"{tool.name} has no auth check"
+
+    def test_tools_have_no_auth_check_when_oauth_unset(
+        self, settings: Settings,
+    ) -> None:
+        """Without OAuth, attaching a check would deny every dev call on a
+        missing token."""
+        import asyncio
+
+        server = build_fastmcp_server(settings, build_default_registry())
+        tools = asyncio.run(server.list_tools(run_middleware=False))
+        for tool in tools:
+            assert tool.auth is None, f"{tool.name} has a dangling auth check"

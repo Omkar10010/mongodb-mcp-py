@@ -22,7 +22,9 @@ import inspect
 from typing import Any
 
 from fastmcp import FastMCP
+from fastmcp.server.auth.providers.jwt import JWTVerifier
 from fastmcp.tools.base import Tool as FastMCPTool
+from fastmcp.utilities.authorization import AuthCheck, require_scopes
 from pydantic import BaseModel
 from pydantic.fields import PydanticUndefined
 
@@ -112,16 +114,77 @@ def _build_callable(
     return _call
 
 
+def _build_oauth_provider(settings: Settings) -> JWTVerifier | None:
+    """Build the JWT auth provider from Settings, or None if OAuth isn't
+    configured.
+
+    JWKS URL convention: ``{issuer}/.well-known/jwks.json``. This is the
+    standard OIDC location (Auth0, Azure AD, Keycloak, Okta all serve
+    JWKS at that path). If your IdP uses a different path, point the
+    issuer at the parent that does — JWTVerifier caches keys internally
+    so the path only matters during the JWKS fetch.
+    """
+    if not settings.oauth_issuer or not settings.oauth_audience:
+        return None
+    issuer = settings.oauth_issuer.rstrip("/")
+    return JWTVerifier(
+        jwks_uri=f"{issuer}/.well-known/jwks.json",
+        issuer=issuer,
+        audience=settings.oauth_audience,
+        algorithm="RS256",
+    )
+
+
+def _parse_scopes(comma_separated: str) -> list[str]:
+    """Comma-separated → list, ignoring whitespace and empties."""
+    return [s.strip() for s in comma_separated.split(",") if s.strip()]
+
+
+def _build_auth_check_for_operation_type(
+    operation_type: str, settings: Settings,
+) -> AuthCheck | None:
+    """Per-tool authorization check based on operation_type → required scopes.
+
+    Mapping is fixed: ``read`` consumes ``oauth_required_scopes_read``,
+    ``metadata`` consumes ``oauth_required_scopes_metadata``. Unknown
+    operation_types (which the registry already rejects) get no check.
+    """
+    if operation_type == "read":
+        scopes = _parse_scopes(settings.oauth_required_scopes_read)
+    elif operation_type == "metadata":
+        scopes = _parse_scopes(settings.oauth_required_scopes_metadata)
+    else:
+        return None
+    if not scopes:
+        return None
+    return require_scopes(*scopes)
+
+
 def build_fastmcp_server(
     settings: Settings,
     registry: ToolRegistry,
     *,
     name: str = "mongodb-mcp-py",
 ) -> FastMCP:
-    """Build a FastMCP server with every tool from ``registry`` wired up."""
-    server: FastMCP = FastMCP(name)
+    """Build a FastMCP server with every tool from ``registry`` wired up.
+
+    OAuth is wired in if Settings has ``oauth_issuer`` and ``oauth_audience``
+    set (Settings already gates HTTP-on-non-loopback to require both).
+    Per-tool scope checks (``mcp:read`` / ``mcp:metadata``) attach only
+    when OAuth is in play — otherwise the no-auth dev path (stdio without
+    a configured issuer) would fail every tool call on a missing token.
+    """
+    oauth_provider = _build_oauth_provider(settings)
+    server: FastMCP = FastMCP(name, auth=oauth_provider)
     for our_tool in registry:
         callable_fn = _build_callable(our_tool, settings, registry)
-        mcp_tool = FastMCPTool.from_function(callable_fn, name=our_tool.name)
+        auth_check = (
+            _build_auth_check_for_operation_type(our_tool.operation_type, settings)
+            if oauth_provider is not None
+            else None
+        )
+        mcp_tool = FastMCPTool.from_function(
+            callable_fn, name=our_tool.name, auth=auth_check,
+        )
         server.add_tool(mcp_tool)
     return server
