@@ -44,10 +44,10 @@ Status: ✅ infrastructure in place. Final box (capture log of a real tool call 
 
 | Implementation | Tests |
 |---|---|
-| `tools/_registry.py` (phase 3) — registration guard | ⏳ |
+| `tools/_registry.py::ToolRegistry` — rejects forbidden + unknown `operation_type` | `tests/unit/test_registry.py` |
 | `scripts/check_no_destructive.sh` — CI grep gate as belt-and-braces | runs in `make security` |
 
-Status: ⏳ Phase 3.
+Status: 🚧 guard in place; awaiting first tools to register against it (Phase 4).
 
 ---
 
@@ -199,9 +199,9 @@ Status: 🚧 Session class + per-session redaction done; testcontainers concurre
 | Implementation | Tests |
 |---|---|
 | `scripts/check_no_destructive.sh` — CI grep gate | `make security` and CI workflow |
-| `tools/_registry.py` (phase 3) — runtime guard | ⏳ |
+| `tools/_registry.py::ToolRegistry` — runtime registration guard | `tests/unit/test_registry.py::TestForbiddenOperationTypes` |
 
-Status: ✅ grep gate; runtime guard in Phase 3.
+Status: ✅ both layers in place — static (CI grep) and runtime (registration guard).
 
 ---
 
