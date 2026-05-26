@@ -30,10 +30,11 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · ❌ blocked
 | Implementation | Tests |
 |---|---|
 | `config/settings.py` — every credential field is `SecretStr` | `tests/unit/test_settings.py::TestSecretStrSafety` |
-| `logging/redaction.py` — `SecretRedactor`, `SecretRegistry` | `tests/unit/test_redaction.py` |
+| `logging/redaction.py` — `SecretRedactor`, `SecretRegistry`, `bind_session_registry` | `tests/unit/test_redaction.py` |
 | `logging/setup.py` — redactor wired before JSONRenderer | `tests/unit/test_redaction.py::TestEndToEndRedaction` |
+| End-to-end: capture log of a real tool call against testcontainers Mongo and grep for the URL | `tests/integration/test_list_databases_e2e.py::test_redaction_on_real_tool_call` |
 
-Status: ✅ infrastructure in place. Final box (capture log of a real tool call and grep for the secret) lands in **Phase 4**.
+Status: ✅ end-to-end. Infrastructure + final real-tool redaction test both in place.
 
 ---
 
@@ -242,7 +243,7 @@ Status: ✅ **Done.**
 | 1. Config + secrets + X.509 + logging skeleton | ✅ |
 | 2. Telemetry (full OTel) | ✅ |
 | 3. Session + untrusted-data + registration guard | ✅ (infra) — concurrent-sessions integration test + ruff rules for wrap_untrusted_data / maxTimeMS deferred to Phase 4 alongside the first tools |
-| 4. First read tool end-to-end | 🚧 tool + input model + unit tests in place; testcontainers integration test + real-Mongo redaction test pending |
+| 4. First read tool end-to-end | ✅ list-databases tool + run_tool envelope + testcontainers integration test + real-Mongo redaction test |
 | 5. Remaining Mongo tools | ⏳ |
 | 6. Atlas client + tools | ⏳ |
 | 7. HTTP transport + OAuth | ⏳ |
