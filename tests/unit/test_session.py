@@ -167,6 +167,87 @@ class TestExplicitConstructor:
 
 
 # --------------------------------------------------------------------------- #
+# Atlas client lifecycle (Phase 6)
+# --------------------------------------------------------------------------- #
+class TestAtlasClientLifecycle:
+    def test_atlas_raises_when_not_configured(self) -> None:
+        with Session(connection_string="mongodb://test:27017") as session:
+            with pytest.raises(RuntimeError, match="ATLAS_CLIENT_ID"):
+                _ = session.atlas
+
+    def test_atlas_lazy_constructed_from_credentials(self) -> None:
+        with Session(
+            connection_string="mongodb://test:27017",
+            atlas_client_id="cid",
+            atlas_client_secret="csecret_long_enough",
+        ) as session:
+            client = session.atlas
+            from mongodb_mcp_py.atlas import AtlasClient
+            assert isinstance(client, AtlasClient)
+            # Cached: same instance on second access.
+            assert session.atlas is client
+
+    def test_atlas_client_secret_registered_in_session_secrets(self) -> None:
+        """The secret must be in the session's redaction set even before
+        anyone touches session.atlas."""
+        secret = "csecret_long_enough_to_register"
+        with Session(
+            connection_string="mongodb://test:27017",
+            atlas_client_id="cid",
+            atlas_client_secret=secret,
+        ) as session:
+            assert secret in session.secrets.snapshot()
+
+    def test_injected_atlas_client_is_returned_as_is(self) -> None:
+        injected = MagicMock(name="AtlasClient")
+        with Session(
+            connection_string="mongodb://test:27017",
+            atlas_client=injected,
+        ) as session:
+            assert session.atlas is injected
+
+    def test_injected_atlas_client_not_closed_on_exit(self) -> None:
+        injected = MagicMock(name="AtlasClient")
+        with Session(
+            connection_string="mongodb://test:27017",
+            atlas_client=injected,
+        ):
+            pass
+        injected.close.assert_not_called()
+
+    def test_owned_atlas_client_closed_on_exit(
+        self, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        constructed = MagicMock(name="AtlasClient")
+        factory = MagicMock(return_value=constructed)
+        monkeypatch.setattr(
+            "mongodb_mcp_py.session.session.AtlasClient", factory,
+        )
+        with Session(
+            connection_string="mongodb://test:27017",
+            atlas_client_id="cid",
+            atlas_client_secret="csecret_long_enough",
+        ) as session:
+            _ = session.atlas
+        constructed.close.assert_called_once()
+
+    def test_from_settings_forwards_atlas_credentials(
+        self,
+        clean_env: None,
+        valid_x509_uri: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from mongodb_mcp_py.config.settings import Settings
+
+        monkeypatch.setenv("MDB_MCP_CONNECTION_STRING", valid_x509_uri)
+        monkeypatch.setenv("MDB_MCP_ATLAS_CLIENT_ID", "client-123")
+        monkeypatch.setenv("MDB_MCP_ATLAS_CLIENT_SECRET", "shh_supersecret_atlas")
+        settings = Settings()
+        with Session.from_settings(settings) as session:
+            assert "shh_supersecret_atlas" in session.secrets.snapshot()
+
+
+# --------------------------------------------------------------------------- #
 # Per-session redaction
 # --------------------------------------------------------------------------- #
 class TestSessionRedaction:

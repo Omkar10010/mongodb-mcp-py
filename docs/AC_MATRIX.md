@@ -248,7 +248,7 @@ Status: ✅ **Done.**
 | 3. Session + untrusted-data + registration guard | ✅ (infra) — concurrent-sessions integration test + ruff rules for wrap_untrusted_data / maxTimeMS deferred to Phase 4 alongside the first tools |
 | 4. First read tool end-to-end | ✅ list-databases tool + run_tool envelope + testcontainers integration test + real-Mongo redaction test |
 | 5. Remaining Mongo tools | ✅ all 8 tools shipped — metadata wave + bson Extended JSON foundation + count + explain + find + aggregate, with collect_capped enforcing per-doc and per-byte caps on cursor outputs. |
-| 6. Atlas client + tools | 🚧 Atlas client foundation (OAuth client-credentials flow, token cache, error mapping, respx-mocked unit tests) in place; the 8 Atlas read tools still pending. |
+| 6. Atlas client + tools | ✅ AtlasClient + Session.atlas + 8 read tools (list-orgs, list-projects, list-clusters, get-cluster, list-alerts, list-db-users, list-access-list, performance-advisor). respx-mocked wire-level tests cover the call shape, ID-pattern validators prevent path injection, and Session.__enter__ registers atlas_client_secret with the per-session SecretRegistry so the redactor scrubs it. |
 | 7. HTTP transport + OAuth | ⏳ |
 | 8. Elicitation infra | ⏳ |
 | 9. Operational endpoints | ⏳ |

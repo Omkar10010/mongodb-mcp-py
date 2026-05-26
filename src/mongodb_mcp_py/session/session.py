@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Self
 import structlog
 from pymongo import MongoClient
 
+from mongodb_mcp_py.atlas import AtlasClient
 from mongodb_mcp_py.logging.redaction import SecretRegistry, bind_session_registry
 
 if TYPE_CHECKING:
@@ -51,6 +52,9 @@ class Session(AbstractContextManager["Session"]):
         *,
         connection_string: str,
         mongo_client: MongoClient | None = None,
+        atlas_client: AtlasClient | None = None,
+        atlas_client_id: str | None = None,
+        atlas_client_secret: str | None = None,
         max_time_ms: int = 10_000,
         max_documents_per_query: int = 1_000,
         max_response_bytes: int = 1_048_576,
@@ -63,6 +67,12 @@ class Session(AbstractContextManager["Session"]):
         # If the caller hands us a client, they own the lifecycle. If we have
         # to construct one ourselves (lazily), we close it on __exit__.
         self._owns_client = mongo_client is None
+        # Same ownership model for Atlas: caller-supplied AtlasClient survives
+        # the session; lazily-constructed ones get closed on __exit__.
+        self._atlas_client = atlas_client
+        self._atlas_client_id = atlas_client_id
+        self._atlas_client_secret = atlas_client_secret
+        self._owns_atlas = atlas_client is None
         # AC-S05 query-safety caps surfaced to tools. Production gets these
         # from Settings via from_settings; the explicit constructor uses
         # conservative defaults so test-paths don't have to thread them
@@ -83,16 +93,27 @@ class Session(AbstractContextManager["Session"]):
         settings: Settings,
         *,
         mongo_client: MongoClient | None = None,
+        atlas_client: AtlasClient | None = None,
         request_id: str | None = None,
         mcp_session_id: str | None = None,
         auth_sub: str | None = None,
     ) -> Self:
         """Production-path constructor: pulls the connection string and the
-        query-safety caps off :class:`Settings`.
+        query-safety caps off :class:`Settings`. Atlas credentials are
+        optional in Settings; if either is unset, ``session.atlas`` raises
+        on first access (the Atlas tools surface that as a tool failure).
         """
+        atlas_secret = (
+            settings.atlas_client_secret.get_secret_value()
+            if settings.atlas_client_secret is not None
+            else None
+        )
         return cls(
             connection_string=settings.connection_string.get_secret_value(),
             mongo_client=mongo_client,
+            atlas_client=atlas_client,
+            atlas_client_id=settings.atlas_client_id,
+            atlas_client_secret=atlas_secret,
             max_time_ms=settings.max_time_ms,
             max_documents_per_query=settings.max_documents_per_query,
             max_response_bytes=settings.max_response_bytes,
@@ -154,6 +175,28 @@ class Session(AbstractContextManager["Session"]):
             self._mongo_client = MongoClient(self._connection_string)
         return self._mongo_client
 
+    @property
+    def atlas(self) -> AtlasClient:
+        """Per-session Atlas client (Phase 6).
+
+        Lazy: only constructed if a tool actually reads it. Caller can also
+        inject one via the constructor. Raises ``RuntimeError`` if Atlas
+        credentials aren't configured — tools that need Atlas surface this
+        as a tool failure with the actionable error message.
+        """
+        if self._atlas_client is not None:
+            return self._atlas_client
+        if not self._atlas_client_id or not self._atlas_client_secret:
+            raise RuntimeError(
+                "Atlas access requires MDB_MCP_ATLAS_CLIENT_ID and "
+                "MDB_MCP_ATLAS_CLIENT_SECRET to be configured."
+            )
+        self._atlas_client = AtlasClient(
+            client_id=self._atlas_client_id,
+            client_secret=self._atlas_client_secret,
+        )
+        return self._atlas_client
+
     # ------------------------------------------------------------------ #
     # Context manager
     # ------------------------------------------------------------------ #
@@ -163,6 +206,11 @@ class Session(AbstractContextManager["Session"]):
         # Other per-request secrets (OAuth tokens etc.) get added on demand
         # via ``self.secrets.register(...)``.
         self._secret_registry.register(self._connection_string)
+        # AC-S01: Atlas client_secret is a credential too. Register so the
+        # redactor scrubs it from any log line emitted inside the session,
+        # even if Atlas is never accessed (e.g. it ends up in a debug dump).
+        if self._atlas_client_secret:
+            self._secret_registry.register(self._atlas_client_secret)
 
         # Bind the redactor to this session's registry for the with-block.
         self._registry_binding = bind_session_registry(self._secret_registry)
@@ -191,6 +239,9 @@ class Session(AbstractContextManager["Session"]):
             if self._owns_client and self._mongo_client is not None:
                 self._mongo_client.close()
                 self._mongo_client = None
+            if self._owns_atlas and self._atlas_client is not None:
+                self._atlas_client.close()
+                self._atlas_client = None
         finally:
             if self._log_binding is not None:
                 self._log_binding.__exit__(exc_type, exc, tb)
