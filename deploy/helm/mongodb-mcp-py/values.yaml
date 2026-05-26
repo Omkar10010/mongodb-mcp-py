@@ -1,0 +1,117 @@
+# Default values for mongodb-mcp-py.
+# AKS-oriented: workload-identity binding to Azure Key Vault via the
+# CSI Secret Store driver mounts the X.509 client cert at /mnt/secrets.
+
+image:
+  repository: ghcr.io/your-org/mongodb-mcp-py
+  tag: ""  # defaults to .Chart.AppVersion in the template
+  pullPolicy: IfNotPresent
+
+replicaCount: 2
+
+# --- AC-C2 — X.509 connection string ---------------------------------------
+# The full URI including ?tlsCertificateKeyFile=/mnt/secrets/client.pem.
+# Set via Helm values or environment, NEVER baked into the image. The cert
+# itself is mounted by the CSI driver below, NOT shipped here.
+settings:
+  connectionString: ""
+  transport: http
+  httpHost: "0.0.0.0"
+  httpPort: 8080
+  logLevel: info
+  maxTimeMs: 10000
+  maxDocumentsPerQuery: 1000
+  maxResponseBytes: 1048576
+
+  # AC-S07 — OAuth/OIDC for HTTP transport. Required when httpHost isn't loopback.
+  oauth:
+    issuer: ""
+    audience: ""
+    requiredScopesRead: "mcp:read"
+    requiredScopesMetadata: "mcp:metadata"
+
+  # Phase 6 — Atlas read tools (optional).
+  atlas:
+    clientId: ""
+    # clientSecret arrives via the CSI mount; the secretproviderclass below
+    # exposes it as the env var MDB_MCP_ATLAS_CLIENT_SECRET.
+
+# --- AC-O2 — Azure CSI Secret Store ----------------------------------------
+# Two patterns are common; the chart ships workload-identity as the primary
+# path (no node-level Azure identity required, cleanly bound per-pod via the
+# ServiceAccount). The managed-identity alternative is documented inline in
+# secretproviderclass.yaml.
+azure:
+  csi:
+    enabled: true
+    keyVaultName: ""        # required when csi.enabled
+    tenantId: ""            # required when csi.enabled
+    # workload-identity client ID on the kube ServiceAccount.
+    workloadIdentityClientId: ""
+    # Objects to materialize from Key Vault into the pod's /mnt/secrets:
+    objects:
+      # The X.509 client cert (PEM-encoded) used by tlsCertificateKeyFile.
+      - objectName: client-cert
+        objectType: secret
+        mountPath: client.pem
+      # Atlas Service Account client secret — only needed if Atlas tools used.
+      - objectName: atlas-client-secret
+        objectType: secret
+        mountPath: atlas-client-secret
+        envName: MDB_MCP_ATLAS_CLIENT_SECRET
+
+# --- Kubernetes service / probes -------------------------------------------
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8080
+
+# Probes hit AC-O3 endpoints — see transport/operational.py.
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  timeoutSeconds: 2
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 3
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+# Pod security — non-root enforced by both Dockerfile and PSP/PSA labels.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 65532
+  capabilities:
+    drop:
+      - ALL
+
+serviceAccount:
+  create: true
+  name: ""  # defaults to mongodb-mcp-py
+  # workload-identity binding goes here when csi.enabled.
+  annotations: {}

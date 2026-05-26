@@ -1,0 +1,49 @@
+# Keep the build context lean — anything not actually needed for `uv sync`
+# stays on the host. A bloated context slows builds and (worse) can leak
+# local files into image layers if a COPY pattern accidentally widens.
+
+# Tests + docs + dev artifacts
+tests/
+docs/
+.github/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# Local virtualenvs + caches
+.venv/
+.uv-cache/
+__pycache__/
+*.pyc
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# Git
+.git/
+.gitignore
+
+# Secrets — should never be in build context. Defense in depth on top of
+# the project-root .gitignore.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+
+# OS clutter
+.DS_Store
+Thumbs.db
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
+sbom.json
+sbom.xml

@@ -1,0 +1,16 @@
+apiVersion: v2
+name: mongodb-mcp-py
+description: Hardened Python MCP server for MongoDB (read/metadata only, X.509-only auth, OAuth-gated HTTP)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/your-org/mongodb-mcp-py
+sources:
+  - https://github.com/your-org/mongodb-mcp-py
+keywords:
+  - mcp
+  - mongodb
+  - atlas
+  - x509
+maintainers:
+  - name: Platform Engineering

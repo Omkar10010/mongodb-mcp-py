@@ -233,8 +233,8 @@ Status: ✅ **Done.**
 
 | AC | Requirement | Status |
 |---|---|---|
-| AC-O1 | Multi-stage Dockerfile, distroless, non-root, no shell | ⏳ Phase 10 |
-| AC-O2 | Helm/Kustomize example for AKS with CSI cert mounting | ⏳ Phase 10 |
+| AC-O1 | Multi-stage Dockerfile, distroless, non-root, no shell | ✅ `deploy/docker/Dockerfile` — builder on `python:3.12-slim` runs `uv sync --frozen --no-dev --no-editable` into `/opt/venv`, final stage on `gcr.io/distroless/python3-debian12:nonroot` carries only the venv. OCI labels per AC-S09; structural invariants asserted in `tests/unit/test_deploy_artifacts.py::TestDockerfile`. |
+| AC-O2 | Helm/Kustomize example for AKS with CSI cert mounting | ✅ `deploy/helm/mongodb-mcp-py/` — Chart + values + deployment / service / serviceaccount / secretproviderclass templates. Azure CSI Secret Store via workload-identity binding (legacy managed-identity documented inline per PLAN.md Q3). PodSecurityContext: runAsNonRoot, uid 65532, fsGroup 65532, drop ALL capabilities, readOnlyRootFilesystem, seccompProfile=RuntimeDefault. Probes target `/healthz` and `/readyz`. Structural invariants in `tests/unit/test_deploy_artifacts.py::TestHelmChart`. |
 | AC-O3 | `/healthz` + `/readyz` (gated on JWKS + Mongo ping) | ✅ `transport/operational.py` mounts `/healthz` (process-alive only, never touches Mongo) + `/readyz` (Session.mongo.admin.command("ping") via asyncio.to_thread; 200 ready, 503 not_ready) on the FastMCP Starlette app. Tests in `tests/unit/test_operational.py`. JWKS readiness is implicit — Settings rejects HTTP-on-non-loopback without oauth_issuer at boot. |
 | AC-O4 | `/metrics` Prometheus with tool latency + auth failure counters | ✅ `mcp_tool_duration_seconds` histogram (tool_name, operation_type, success labels; runner records on every call) + `mcp_auth_failures_total` counter (`_CountingJWTVerifier` subclass increments on every None from `verify_token`). `/metrics` returns Prometheus text format via `render_metrics`. Tests in `tests/unit/test_metrics.py` and `tests/unit/test_operational.py`. |
 
@@ -254,6 +254,6 @@ Status: ✅ **Done.**
 | 7. HTTP transport + OAuth | ✅ Stdio + Streamable-HTTP transports wired through FastMCP bridge; JWTVerifier auth provider; per-tool scope checks (mcp:read / mcp:metadata); mock-OIDC end-to-end test covering 401 on missing/expired/wrong-aud/bad-sig and auth-pass on valid tokens. |
 | 8. Elicitation infra | ✅ `request_confirmation` + capability probe + `tool.confirmation_required` telemetry. Returns False unconditionally in v1 (no destructive tools to call it). |
 | 9. Operational endpoints | ✅ `/healthz` `/readyz` `/metrics` on the HTTP transport; tool-latency histogram + auth-failure counter wired through the runner and JWTVerifier subclass. |
-| 10. Container + Helm | ⏳ |
+| 10. Container + Helm | ✅ Distroless multi-stage Dockerfile + AKS Helm chart with CSI Secret Store driver wired to Azure Key Vault via workload identity. |
 | 11. Supply chain signing | ⏳ |
 | 12. Traceability + comparison doc | ⏳ |

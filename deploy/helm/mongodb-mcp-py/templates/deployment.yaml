@@ -1,0 +1,99 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mongodb-mcp-py.fullname" . }}
+  labels:
+    {{- include "mongodb-mcp-py.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "mongodb-mcp-py.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mongodb-mcp-py.selectorLabels" . | nindent 8 }}
+        {{- if .Values.azure.csi.enabled }}
+        # Required by Azure workload-identity webhook so the pod gets a
+        # projected token to exchange for an AAD access token.
+        azure.workload.identity/use: "true"
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "mongodb-mcp-py.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: server
+          image: {{ include "mongodb-mcp-py.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.settings.httpPort }}
+              protocol: TCP
+          env:
+            - name: MDB_MCP_CONNECTION_STRING
+              value: {{ .Values.settings.connectionString | quote }}
+            - name: MDB_MCP_TRANSPORT
+              value: {{ .Values.settings.transport | quote }}
+            - name: MDB_MCP_HTTP_HOST
+              value: {{ .Values.settings.httpHost | quote }}
+            - name: MDB_MCP_HTTP_PORT
+              value: {{ .Values.settings.httpPort | quote }}
+            - name: MDB_MCP_LOG_LEVEL
+              value: {{ .Values.settings.logLevel | quote }}
+            - name: MDB_MCP_MAX_TIME_MS
+              value: {{ .Values.settings.maxTimeMs | quote }}
+            - name: MDB_MCP_MAX_DOCUMENTS_PER_QUERY
+              value: {{ .Values.settings.maxDocumentsPerQuery | quote }}
+            - name: MDB_MCP_MAX_RESPONSE_BYTES
+              value: {{ .Values.settings.maxResponseBytes | quote }}
+            {{- if .Values.settings.oauth.issuer }}
+            - name: MDB_MCP_OAUTH_ISSUER
+              value: {{ .Values.settings.oauth.issuer | quote }}
+            - name: MDB_MCP_OAUTH_AUDIENCE
+              value: {{ .Values.settings.oauth.audience | quote }}
+            - name: MDB_MCP_OAUTH_REQUIRED_SCOPES_READ
+              value: {{ .Values.settings.oauth.requiredScopesRead | quote }}
+            - name: MDB_MCP_OAUTH_REQUIRED_SCOPES_METADATA
+              value: {{ .Values.settings.oauth.requiredScopesMetadata | quote }}
+            {{- end }}
+            {{- if .Values.settings.atlas.clientId }}
+            - name: MDB_MCP_ATLAS_CLIENT_ID
+              value: {{ .Values.settings.atlas.clientId | quote }}
+            {{- end }}
+            {{- if .Values.azure.csi.enabled }}
+            # Atlas secret arrives as an env var via the secretproviderclass
+            # `secretObjects` mapping below. Only mounted if requested.
+            {{- range .Values.azure.csi.objects }}
+            {{- if .envName }}
+            - name: {{ .envName }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "mongodb-mcp-py.fullname" $ }}-secrets
+                  key: {{ .objectName }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+          {{- if .Values.azure.csi.enabled }}
+          volumeMounts:
+            - name: secrets-store
+              mountPath: /mnt/secrets
+              readOnly: true
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          livenessProbe:
+            {{- toYaml .Values.livenessProbe | nindent 12 }}
+          readinessProbe:
+            {{- toYaml .Values.readinessProbe | nindent 12 }}
+      {{- if .Values.azure.csi.enabled }}
+      volumes:
+        - name: secrets-store
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: {{ include "mongodb-mcp-py.fullname" . }}
+      {{- end }}
