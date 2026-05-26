@@ -9,6 +9,19 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · ❌ blocked
 
 ---
 
+## Final tally (all 12 phases shipped)
+
+- **✅ Fully closed (16):** AC-C1, AC-C2, AC-F1, AC-F3, AC-O1, AC-O2, AC-O3, AC-O4, AC-S01, AC-S02, AC-S04, AC-S05, AC-S06, AC-S07, AC-S08, AC-S09.
+- **🚧 Partial (3):**
+  - **AC-F2** — Pydantic input validation ✅; the MCP-protocol error envelope is FastMCP's domain (a reviewer call).
+  - **AC-S03** — `wrap_untrusted_data` ✅ + every shipped tool funnels through it via `run_tool`; the auto-enforcing linter rule (a custom ruff plugin) is still pending.
+  - **AC-S10** — Session class + per-session redaction ✅ with unit-level concurrency test; the testcontainers concurrent-sessions integration test the AC text names is still pending.
+
+See [`COMPARISON.md`](COMPARISON.md) for the side-by-side scoring against
+the TS implementation.
+
+---
+
 ## Functional ACs
 
 | AC | Requirement | Status | Implementation | Tests |
@@ -257,4 +270,4 @@ Status: ✅ **Done.**
 | 9. Operational endpoints | ✅ `/healthz` `/readyz` `/metrics` on the HTTP transport; tool-latency histogram + auth-failure counter wired through the runner and JWTVerifier subclass. |
 | 10. Container + Helm | ✅ Distroless multi-stage Dockerfile + AKS Helm chart with CSI Secret Store driver wired to Azure Key Vault via workload identity. |
 | 11. Supply chain signing | ✅ Release workflow signs with cosign keyless via GitHub OIDC, attaches SLSA build provenance + CycloneDX SBOM attestations; operator verification guide in `docs/IMAGE_VERIFICATION.md`. |
-| 12. Traceability + comparison doc | ⏳ |
+| 12. Traceability + comparison doc | ✅ `docs/COMPARISON.md` is the TS-vs-Python scoring framework with the Python column populated; awaits TS team input + team meeting for the production pick. |

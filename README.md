@@ -131,24 +131,37 @@ See [`docs/PLAN.md`](docs/PLAN.md) for the phase-by-phase build order.
 
 ---
 
-## What's done (Phase 0 + Phase 1)
+## Status
 
-* Project skeleton, `pyproject.toml`, `uv` dependency management.
-* CI workflow: ruff + mypy strict + bandit + pip-audit + AC-C1 grep gate.
-* `Settings` loads from env via pydantic-settings.
-* **AC-C2**: X.509-only connection string validator + Settings integration.
-* **AC-S07** (partial): startup refuses HTTP on non-loopback without OAuth.
-* **AC-S01** (partial): SecretRedactor processor + SecretStr fields.
-* **AC-S08** (skeleton): structlog JSON pipeline + EventID enum.
-* Unit tests for the above (positive + negative matrix).
+All 12 phases of the build plan have shipped. The phase-by-phase log is in
+[`docs/PLAN.md`](docs/PLAN.md); the AC traceability matrix is
+[`docs/AC_MATRIX.md`](docs/AC_MATRIX.md); the side-by-side comparison
+framework for the production-pick decision is in
+[`docs/COMPARISON.md`](docs/COMPARISON.md).
+
+Headline numbers:
+
+* **17 read/metadata tools** ship: 9 Mongo (list-databases, list-collections,
+  collection-indexes, collection-schema, db-stats, count, explain, find,
+  aggregate) and 8 Atlas (list-orgs, list-projects, list-clusters,
+  get-cluster, list-alerts, list-db-users, list-access-list, performance-advisor).
+* **356 unit tests**, 98.7% line + branch coverage. 15 testcontainers
+  integration tests (SKIPPED locally without Docker; CI runs them on Linux).
+* **16 of 19 ACs fully closed**; 3 partial (AC-F2 input validation ✅ +
+  structured MCP errors deferred to FastMCP, AC-S03 wrapper ✅ + linter
+  rule pending, AC-S10 Session ✅ + testcontainers concurrent-sessions
+  integration test pending).
+* Signed container image on every release: cosign keyless via GitHub OIDC
+  + SLSA build provenance + CycloneDX SBOM attestation, all pushed to the
+  registry. Operator verification guide at
+  [`docs/IMAGE_VERIFICATION.md`](docs/IMAGE_VERIFICATION.md).
 
 ## What's next
 
-* Phase 2: full telemetry wiring with OpenTelemetry.
-* Phase 3: per-request `Session`, untrusted-data wrapper, registration guard.
-* Phase 4: first vertical slice — `list-databases` end-to-end with testcontainers.
-
-See [`docs/PLAN.md`](docs/PLAN.md) for the full plan.
+The Python and TS implementations are both at the team-review point. See
+[`docs/COMPARISON.md`](docs/COMPARISON.md) for the scoring framework and
+open questions for the TS team. The team meeting picks one for
+production; the other gets archived.
 
 ---
 
