@@ -59,11 +59,11 @@ Status: 🚧 guard in place; awaiting first tools to register against it (Phase 
 
 | Implementation | Tests |
 |---|---|
-| `security/untrusted_data.py` (phase 3) | ⏳ |
+| `security/untrusted_data.py::wrap_untrusted_data` — randomized per-call delimiters + warning | `tests/unit/test_untrusted_data.py` |
 | Pre-commit hook / ruff rule asserting helper usage | ⏳ |
 | `tests/prompt_eval/` against Claude + GPT | ⏳ Phase 5 |
 
-Status: ⏳ Phase 3 (helper), Phase 5 (eval suite).
+Status: 🚧 wrapper done; linter rule and prompt-eval suite still pending (Phase 3+ and Phase 5).
 
 ---
 
