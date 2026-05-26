@@ -67,6 +67,20 @@ def _serialize_default(obj: Any) -> Any:
         return str(obj)
 
 
+def to_extended_json(value: Any) -> str:
+    """Encode ``value`` exactly the way :func:`wrap_untrusted_data` will.
+
+    Tools that need to measure encoded byte size before wrapping (AC-S05
+    byte caps on cursor outputs) use this so the measurement matches the
+    final wrapper output.
+
+    Strings pass through verbatim — same as the wrapper's contract.
+    """
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, default=_serialize_default)
+
+
 def wrap_untrusted_data(data: Any) -> str:
     """Wrap ``data`` in a tagged, randomized delimiter pair with a warning.
 
@@ -81,9 +95,7 @@ def wrap_untrusted_data(data: Any) -> str:
     Returns:
         A string ready to ship back to the MCP client as text content.
     """
-    payload = (
-        data if isinstance(data, str) else json.dumps(data, default=_serialize_default)
-    )
+    payload = to_extended_json(data)
     token = secrets.token_hex(_TOKEN_BYTES)
     return (
         f"<UNTRUSTED_DATA_{token}>\n"

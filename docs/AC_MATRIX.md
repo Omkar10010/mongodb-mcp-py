@@ -97,10 +97,13 @@ Status: ✅ everything except cosign/SLSA (Phase 11).
 | `pyproject.toml` — ruff `S` ruleset enabled, includes S102/S307/S602-S607 | CI `make lint` |
 | `pyproject.toml` — bandit configured | CI `make security` |
 | Settings `model_config = extra='forbid'` | `tests/unit/test_settings.py` |
-| `Settings.max_time_ms` — query timeout cap surfaced via Session to tools | `tests/unit/test_settings.py` |
-| Ruff/pre-commit rule asserting `maxTimeMS=` on every find/aggregate call | ⏳ Phase 4 (once tools exist) |
+| `Session.max_time_ms` / `max_documents_per_query` / `max_response_bytes` — caps surfaced to tools | `tests/unit/test_metadata_tools.py::TestSessionQueryCaps` |
+| `tools/{db_stats,collection_schema,count,explain,find,aggregate}.py` — every query/command passes `maxTimeMS=session.max_time_ms` | `tests/unit/test_metadata_tools.py`, `test_count_explain.py`, `test_find_aggregate.py` |
+| `tools/_cursor.py::collect_capped` — per-doc + per-byte caps on find/aggregate cursor outputs | `tests/unit/test_find_aggregate.py::TestFindTruncation`, `TestAggregateTruncation` |
+| `tools/aggregate.py::AggregateInput` — pipeline validator rejects `$out` and `$merge` (belt-and-braces over the registry's `operation_type` gate) | `tests/unit/test_find_aggregate.py::TestAggregateInput` |
+| Ruff/pre-commit rule auto-asserting `maxTimeMS=` on future find/aggregate call sites | ⏳ future hardening |
 
-Status: 🚧 lint + settings gates in place; per-query enforcement lands with tools in Phase 4.
+Status: ✅ runtime caps in place across every tool that issues a query or command; only the auto-enforcing lint rule remains (defense-in-depth on top of the working runtime gates).
 
 ---
 
@@ -244,7 +247,7 @@ Status: ✅ **Done.**
 | 2. Telemetry (full OTel) | ✅ |
 | 3. Session + untrusted-data + registration guard | ✅ (infra) — concurrent-sessions integration test + ruff rules for wrap_untrusted_data / maxTimeMS deferred to Phase 4 alongside the first tools |
 | 4. First read tool end-to-end | ✅ list-databases tool + run_tool envelope + testcontainers integration test + real-Mongo redaction test |
-| 5. Remaining Mongo tools | 🚧 6/8 shipped — metadata wave (list-collections, collection-indexes, db-stats, collection-schema), bson Extended JSON foundation (AC-F3), and count + explain. find + aggregate still pending. |
+| 5. Remaining Mongo tools | ✅ all 8 tools shipped — metadata wave + bson Extended JSON foundation + count + explain + find + aggregate, with collect_capped enforcing per-doc and per-byte caps on cursor outputs. |
 | 6. Atlas client + tools | ⏳ |
 | 7. HTTP transport + OAuth | ⏳ |
 | 8. Elicitation infra | ⏳ |
