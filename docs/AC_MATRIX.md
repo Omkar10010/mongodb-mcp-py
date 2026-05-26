@@ -95,9 +95,10 @@ Status: ✅ everything except cosign/SLSA (Phase 11).
 | `pyproject.toml` — ruff `S` ruleset enabled, includes S102/S307/S602-S607 | CI `make lint` |
 | `pyproject.toml` — bandit configured | CI `make security` |
 | Settings `model_config = extra='forbid'` | `tests/unit/test_settings.py` |
-| `tools/_runner.py` (phase 3) — wraps every find/aggregate with `maxTimeMS` | ⏳ |
+| `Settings.max_time_ms` — query timeout cap surfaced via Session to tools | `tests/unit/test_settings.py` |
+| Ruff/pre-commit rule asserting `maxTimeMS=` on every find/aggregate call | ⏳ Phase 4 (once tools exist) |
 
-Status: 🚧 lint gates in place; runtime helpers in Phase 3.
+Status: 🚧 lint + settings gates in place; per-query enforcement lands with tools in Phase 4.
 
 ---
 
@@ -146,10 +147,10 @@ Status: 🚧 startup gate done; runtime validation in Phase 7.
 | Implementation | Tests |
 |---|---|
 | `logging/setup.py`, `logging/events.py` | `tests/unit/test_redaction.py` (verifies JSON output) |
-| `tools/_runner.py` (phase 3) — wraps every tool call with the standard fields | ⏳ |
 | `logging/setup.py::configure_tracing` + startup span in `__main__.py` (phase 2) | `tests/unit/test_tracing.py` |
+| `tools/_runner.py::run_tool` — span + invoked/completed/failed log envelope with the AC-S08 standard fields | `tests/unit/test_runner.py` |
 
-Status: 🚧 JSON pipeline + EventID + OTel SDK wiring + startup span done; per-tool wrapper still pending in Phase 3.
+Status: ✅ JSON pipeline + EventID + OTel SDK + startup span + per-tool wrapper all in place. Each tool registered through the runner emits the full attribute set.
 
 ---
 

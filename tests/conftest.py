@@ -93,3 +93,21 @@ def reset_secret_registry() -> Iterator[None]:
     registry._secrets.clear()  # noqa: SLF001 — test-only reset
     yield
     registry._secrets.clear()  # noqa: SLF001
+
+
+@pytest.fixture
+def settings(
+    clean_env: None,
+    valid_x509_uri: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Any:
+    """A loaded ``Settings`` whose connection_string is the canonical valid URI.
+
+    Imported lazily so test files that don't need ``Settings`` aren't paying
+    pydantic-settings import cost.
+    """
+    from mongodb_mcp_py.config.settings import Settings
+
+    monkeypatch.setenv("MDB_MCP_CONNECTION_STRING", valid_x509_uri)
+    monkeypatch.setenv("MDB_MCP_TRANSPORT", "stdio")
+    return Settings()

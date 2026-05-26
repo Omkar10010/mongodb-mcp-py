@@ -21,18 +21,6 @@ pytestmark = [pytest.mark.unit, pytest.mark.security]
 
 
 @pytest.fixture
-def settings(
-    clean_env: None,
-    valid_x509_uri: str,
-    monkeypatch: pytest.MonkeyPatch,
-) -> Settings:
-    """A loaded Settings whose connection_string is the canonical valid URI."""
-    monkeypatch.setenv("MDB_MCP_CONNECTION_STRING", valid_x509_uri)
-    monkeypatch.setenv("MDB_MCP_TRANSPORT", "stdio")
-    return Settings()
-
-
-@pytest.fixture
 def stub_mongo_client(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     """Replace MongoClient with a MagicMock factory inside the session module."""
     factory = MagicMock(name="MongoClientFactory")
