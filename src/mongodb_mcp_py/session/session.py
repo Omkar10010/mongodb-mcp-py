@@ -6,12 +6,22 @@ A ``Session`` is created at request entry and disposed at exit. It owns:
     to the redactor for the session's duration via a contextvar — so two
     concurrent requests with different connection strings never see each
     other's secrets in their log lines;
-  * a lazily-constructed ``MongoClient``, closed on ``__exit__`` — the
-    per-request lifecycle the user story specifies (sync MongoClient, simple
-    construct/close around each request);
+  * a ``MongoClient`` whose lifecycle is tied to the session — by default,
+    constructed lazily from the connection string and closed on ``__exit__``;
+    callers may instead inject a pre-built client (e.g. an integration test
+    pointing at a testcontainers Mongo), in which case Session does NOT close
+    it (the caller owns lifecycle);
   * structlog contextvars (``request_id``, ``mcp_session_id``, ``auth_sub``)
     so every log line emitted inside the session carries those identifiers
     without any explicit threading by callers.
+
+Construction:
+
+  * Production: ``Session.from_settings(settings, ...)`` — pulls the
+    connection string off the X.509-validated Settings.
+  * Integration tests: ``Session(connection_string=..., mongo_client=...)``
+    — explicit, bypasses Settings/AC-C2 so a testcontainers Mongo (without
+    X.509) can be reached without loosening the production gate.
 
 The session is sync-only and one-shot. Don't re-enter; don't share across
 requests; don't use after ``__exit__``.
@@ -22,13 +32,15 @@ from __future__ import annotations
 import uuid
 from contextlib import AbstractContextManager
 from types import TracebackType
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 import structlog
 from pymongo import MongoClient
 
-from mongodb_mcp_py.config.settings import Settings
 from mongodb_mcp_py.logging.redaction import SecretRegistry, bind_session_registry
+
+if TYPE_CHECKING:
+    from mongodb_mcp_py.config.settings import Settings
 
 
 class Session(AbstractContextManager["Session"]):
@@ -36,20 +48,45 @@ class Session(AbstractContextManager["Session"]):
 
     def __init__(
         self,
-        settings: Settings,
         *,
+        connection_string: str,
+        mongo_client: MongoClient | None = None,
         request_id: str | None = None,
         mcp_session_id: str | None = None,
         auth_sub: str | None = None,
     ) -> None:
-        self._settings = settings
+        self._connection_string = connection_string
+        self._mongo_client = mongo_client
+        # If the caller hands us a client, they own the lifecycle. If we have
+        # to construct one ourselves (lazily), we close it on __exit__.
+        self._owns_client = mongo_client is None
         self._request_id = request_id or str(uuid.uuid4())
         self._mcp_session_id = mcp_session_id
         self._auth_sub = auth_sub
         self._secret_registry = SecretRegistry()
-        self._mongo_client: MongoClient | None = None
         self._registry_binding: AbstractContextManager[None] | None = None
         self._log_binding: AbstractContextManager[None] | None = None
+
+    @classmethod
+    def from_settings(
+        cls,
+        settings: Settings,
+        *,
+        mongo_client: MongoClient | None = None,
+        request_id: str | None = None,
+        mcp_session_id: str | None = None,
+        auth_sub: str | None = None,
+    ) -> Self:
+        """Production-path constructor: pulls the connection string off
+        :class:`Settings`. Equivalent to ``Session(connection_string=...)``.
+        """
+        return cls(
+            connection_string=settings.connection_string.get_secret_value(),
+            mongo_client=mongo_client,
+            request_id=request_id,
+            mcp_session_id=mcp_session_id,
+            auth_sub=auth_sub,
+        )
 
     # ------------------------------------------------------------------ #
     # Public surface
@@ -75,15 +112,15 @@ class Session(AbstractContextManager["Session"]):
 
     @property
     def mongo(self) -> MongoClient:
-        """Per-session MongoClient, constructed on first access.
+        """Per-session MongoClient.
 
-        Lazy so a tool call that never touches Mongo doesn't pay the
-        connection cost. The client is closed in ``__exit__``.
+        If one was injected at construction time, returns it directly.
+        Otherwise constructs one from ``connection_string`` on first access
+        — lazy so a tool that never touches Mongo doesn't pay the connection
+        cost.
         """
         if self._mongo_client is None:
-            self._mongo_client = MongoClient(
-                self._settings.connection_string.get_secret_value()
-            )
+            self._mongo_client = MongoClient(self._connection_string)
         return self._mongo_client
 
     # ------------------------------------------------------------------ #
@@ -94,9 +131,7 @@ class Session(AbstractContextManager["Session"]):
         # redactor scrubs it from any log line emitted inside the session.
         # Other per-request secrets (OAuth tokens etc.) get added on demand
         # via ``self.secrets.register(...)``.
-        self._secret_registry.register(
-            self._settings.connection_string.get_secret_value()
-        )
+        self._secret_registry.register(self._connection_string)
 
         # Bind the redactor to this session's registry for the with-block.
         self._registry_binding = bind_session_registry(self._secret_registry)
@@ -119,10 +154,10 @@ class Session(AbstractContextManager["Session"]):
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        # Close the MongoClient first so its disconnect logs still benefit
-        # from the per-request context and secret redaction.
+        # Close the MongoClient first (if we own it) so its disconnect logs
+        # still benefit from the per-request context and secret redaction.
         try:
-            if self._mongo_client is not None:
+            if self._owns_client and self._mongo_client is not None:
                 self._mongo_client.close()
                 self._mongo_client = None
         finally:

@@ -34,16 +34,16 @@ def stub_mongo_client(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 # --------------------------------------------------------------------------- #
 class TestSessionLifecycle:
     def test_default_request_id_is_a_uuid(self, settings: Settings) -> None:
-        with Session(settings) as session:
+        with Session.from_settings(settings) as session:
             assert len(session.request_id) == 36
             assert session.request_id.count("-") == 4
 
     def test_explicit_request_id_is_preserved(self, settings: Settings) -> None:
-        with Session(settings, request_id="abc-123") as session:
+        with Session.from_settings(settings, request_id="abc-123") as session:
             assert session.request_id == "abc-123"
 
     def test_contextvars_bound_inside_with_block(self, settings: Settings) -> None:
-        with Session(
+        with Session.from_settings(
             settings,
             request_id="req-42",
             mcp_session_id="mcp-7",
@@ -55,7 +55,7 @@ class TestSessionLifecycle:
             assert ctx.get("auth_sub") == "user@example.com"
 
     def test_contextvars_unbound_after_exit(self, settings: Settings) -> None:
-        with Session(settings, request_id="req-out"):
+        with Session.from_settings(settings, request_id="req-out"):
             pass
         ctx = structlog.contextvars.get_contextvars()
         assert "request_id" not in ctx
@@ -65,7 +65,7 @@ class TestSessionLifecycle:
     def test_optional_fields_omitted_from_contextvars(
         self, settings: Settings,
     ) -> None:
-        with Session(settings, request_id="req-min"):
+        with Session.from_settings(settings, request_id="req-min"):
             ctx = structlog.contextvars.get_contextvars()
             assert "request_id" in ctx
             assert "mcp_session_id" not in ctx
@@ -79,13 +79,13 @@ class TestMongoClientLifecycle:
     def test_mongo_client_is_lazy(
         self, settings: Settings, stub_mongo_client: MagicMock,
     ) -> None:
-        with Session(settings):
+        with Session.from_settings(settings):
             stub_mongo_client.assert_not_called()
 
     def test_mongo_client_constructed_on_first_access(
         self, settings: Settings, stub_mongo_client: MagicMock,
     ) -> None:
-        with Session(settings) as session:
+        with Session.from_settings(settings) as session:
             client = session.mongo
             stub_mongo_client.assert_called_once_with(
                 settings.connection_string.get_secret_value()
@@ -95,21 +95,21 @@ class TestMongoClientLifecycle:
     def test_mongo_client_is_cached_within_session(
         self, settings: Settings, stub_mongo_client: MagicMock,
     ) -> None:
-        with Session(settings) as session:
+        with Session.from_settings(settings) as session:
             assert session.mongo is session.mongo
         stub_mongo_client.assert_called_once()
 
     def test_mongo_client_closed_on_exit(
         self, settings: Settings, stub_mongo_client: MagicMock,
     ) -> None:
-        with Session(settings) as session:
+        with Session.from_settings(settings) as session:
             _ = session.mongo
         stub_mongo_client.return_value.close.assert_called_once()
 
     def test_no_close_when_client_never_accessed(
         self, settings: Settings, stub_mongo_client: MagicMock,
     ) -> None:
-        with Session(settings):
+        with Session.from_settings(settings):
             pass
         stub_mongo_client.return_value.close.assert_not_called()
 
@@ -117,10 +117,53 @@ class TestMongoClientLifecycle:
         self, settings: Settings, stub_mongo_client: MagicMock,
     ) -> None:
         with pytest.raises(RuntimeError, match="boom"):
-            with Session(settings) as session:
+            with Session.from_settings(settings) as session:
                 _ = session.mongo
                 raise RuntimeError("boom")
         stub_mongo_client.return_value.close.assert_called_once()
+
+
+# --------------------------------------------------------------------------- #
+# Explicit constructor + injected client (integration-test path)
+# --------------------------------------------------------------------------- #
+class TestExplicitConstructor:
+    def test_connection_string_constructor_works(self) -> None:
+        """Session(connection_string=...) is the integration-test path; doesn't
+        require Settings (X.509 gate bypassed by design)."""
+        uri = "mongodb://testhost:27017/test"
+        with Session(connection_string=uri, request_id="t1") as session:
+            assert session.request_id == "t1"
+
+    def test_injected_mongo_client_is_returned_as_is(self) -> None:
+        injected = MagicMock(name="InjectedClient")
+        with Session(
+            connection_string="mongodb://testhost:27017",
+            mongo_client=injected,
+        ) as session:
+            assert session.mongo is injected
+
+    def test_injected_mongo_client_not_closed_on_exit(self) -> None:
+        """Caller owns the lifecycle of an injected client."""
+        injected = MagicMock(name="InjectedClient")
+        with Session(
+            connection_string="mongodb://testhost:27017",
+            mongo_client=injected,
+        ):
+            pass
+        injected.close.assert_not_called()
+
+    def test_from_settings_seeds_connection_string_from_settings(
+        self, settings: Settings,
+    ) -> None:
+        """from_settings is sugar over the explicit constructor."""
+        # The reference URI is registered as a session secret on enter; we
+        # verify the registry contains its value (proving from_settings
+        # forwarded the connection_string correctly).
+        with Session.from_settings(settings) as session:
+            assert (
+                settings.connection_string.get_secret_value()
+                in session.secrets.snapshot()
+            )
 
 
 # --------------------------------------------------------------------------- #
@@ -139,7 +182,7 @@ class TestSessionRedaction:
         configure_logging(level="info")
         conn = settings.connection_string.get_secret_value()
 
-        with Session(settings):
+        with Session.from_settings(settings):
             log = structlog.get_logger("test.in_session")
             log.info("event.with.secret", uri=conn)
 
@@ -161,7 +204,7 @@ class TestSessionRedaction:
         configure_logging(level="info")
         conn = settings.connection_string.get_secret_value()
 
-        with Session(settings):
+        with Session.from_settings(settings):
             pass
         capsys.readouterr()  # drop any output from inside the session
 

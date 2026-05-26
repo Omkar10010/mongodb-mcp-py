@@ -53,7 +53,7 @@ def tracer(memory_exporter: InMemorySpanExporter) -> Any:
 
 @pytest.fixture
 def session(settings: Settings) -> Iterator[Session]:
-    with Session(settings, request_id="req-test") as s:
+    with Session.from_settings(settings, request_id="req-test") as s:
         yield s
 
 
@@ -167,7 +167,7 @@ class TestStandardLogFields:
             registry, name="x", operation_type="read",
             impl=lambda s, **kw: None,
         )
-        with Session(
+        with Session.from_settings(
             settings,
             request_id="r-1",
             mcp_session_id="mcp-99",

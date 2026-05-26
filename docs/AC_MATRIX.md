@@ -13,9 +13,9 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · ❌ blocked
 
 | AC | Requirement | Status | Implementation | Tests |
 |---|---|---|---|---|
-| AC-F1 | Server starts via `python -m`; exposes tools over stdio + Streamable HTTP | ⏳ Phase 4/7 | `__main__.py`, `transport/` | _pending_ |
-| AC-F2 | Pydantic v2 validates all tool inputs; structured MCP errors | ⏳ Phase 4 | `tools/*` schemas | _pending_ |
-| AC-F3 | Output uses bson Extended JSON + untrusted-data delimiters | ⏳ Phase 3 | `security/untrusted_data.py` | _pending_ |
+| AC-F1 | Server starts via `python -m`; exposes tools over stdio + Streamable HTTP | 🚧 tool + runner layer ready; FastMCP transport wiring in Phase 7 | `__main__.py`, `tools/list_databases.py`, `tools/_runner.py`, `transport/` | `tests/unit/test_list_databases.py`, `tests/unit/test_runner.py` |
+| AC-F2 | Pydantic v2 validates all tool inputs; structured MCP errors | 🚧 input-model validation in place; MCP error envelope shaping in Phase 7 | `tools/_tool.py::Tool.__call__`, `tools/list_databases.py::ListDatabasesInput` | `tests/unit/test_list_databases.py::TestInputModel`, `TestToolDispatch::test_validation_error_on_extra_kwarg` |
+| AC-F3 | Output uses bson Extended JSON + untrusted-data delimiters | 🚧 untrusted-data wrapper done; bson Extended JSON encoder swap lands with first Mongo-bson-typed tool output | `security/untrusted_data.py` | `tests/unit/test_untrusted_data.py` |
 
 ---
 
@@ -45,9 +45,10 @@ Status: ✅ infrastructure in place. Final box (capture log of a real tool call 
 | Implementation | Tests |
 |---|---|
 | `tools/_registry.py::ToolRegistry` — rejects forbidden + unknown `operation_type` | `tests/unit/test_registry.py` |
+| `tools/list_databases.py` — first tool, `operation_type='metadata'`, registers cleanly through the guard | `tests/unit/test_list_databases.py::TestRunTool::test_registers_into_a_registry` |
 | `scripts/check_no_destructive.sh` — CI grep gate as belt-and-braces | runs in `make security` |
 
-Status: 🚧 guard in place; awaiting first tools to register against it (Phase 4).
+Status: ✅ guard in place and exercised by the first tool. As tools land they register through the same gate.
 
 ---
 
@@ -240,8 +241,8 @@ Status: ✅ **Done.**
 | 0. Foundations (pyproject, CI, lint) | ✅ |
 | 1. Config + secrets + X.509 + logging skeleton | ✅ |
 | 2. Telemetry (full OTel) | ✅ |
-| 3. Session + untrusted-data + registration guard | ⏳ |
-| 4. First read tool end-to-end | ⏳ |
+| 3. Session + untrusted-data + registration guard | ✅ (infra) — concurrent-sessions integration test + ruff rules for wrap_untrusted_data / maxTimeMS deferred to Phase 4 alongside the first tools |
+| 4. First read tool end-to-end | 🚧 tool + input model + unit tests in place; testcontainers integration test + real-Mongo redaction test pending |
 | 5. Remaining Mongo tools | ⏳ |
 | 6. Atlas client + tools | ⏳ |
 | 7. HTTP transport + OAuth | ⏳ |
