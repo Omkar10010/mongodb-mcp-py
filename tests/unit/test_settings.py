@@ -48,8 +48,10 @@ class TestX509GateAtLoadTime:
         self,
         clean_env: None,
     ) -> None:
+        # _env_file=None bypasses the repo's .env (which would otherwise
+        # satisfy the required field and mask the missing-value path).
         with pytest.raises(SettingsError):
-            Settings()
+            Settings(_env_file=None)  # type: ignore[call-arg]
 
 
 # --------------------------------------------------------------------------- #
