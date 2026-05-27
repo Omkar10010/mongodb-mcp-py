@@ -5,17 +5,17 @@ file(s) and test(s) that satisfy it. **Update this when you add or change an
 AC implementation** — it's the single source of truth for the comparison
 review with the TypeScript implementation.
 
-Status legend: ✅ done · 🚧 in progress · ⏳ planned · ❌ blocked
+Status legend: ✅ done · ⚠️ partial · ⏳ planned · ❌ blocked
 
 ---
 
 ## Final tally (all 12 phases shipped)
 
 - **✅ Fully closed (16):** AC-C1, AC-C2, AC-F1, AC-F3, AC-O1, AC-O2, AC-O3, AC-O4, AC-S01, AC-S02, AC-S04, AC-S05, AC-S06, AC-S07, AC-S08, AC-S09.
-- **🚧 Partial (3):**
-  - **AC-F2** — Pydantic input validation ✅; the MCP-protocol error envelope is FastMCP's domain (a reviewer call).
+- **⚠️ Partial (3):**
+  - **AC-F2** — Pydantic v2 input validation ✅ on every tool (`tools/*` schemas with `extra='forbid'`); the structured MCP error envelope is delegated to FastMCP's protocol layer rather than re-shaped by us.
   - **AC-S03** — `wrap_untrusted_data` ✅ + every shipped tool funnels through it via `run_tool`; the auto-enforcing linter rule (a custom ruff plugin) is still pending.
-  - **AC-S10** — Session class + per-session redaction ✅ with unit-level concurrency test; the testcontainers concurrent-sessions integration test the AC text names is still pending.
+  - **AC-S10** — Session class + per-session redaction ✅ with unit-level concurrency test; the testcontainers concurrent-sessions integration test the AC text names is still pending (needs Docker in CI).
 
 See [`COMPARISON.md`](COMPARISON.md) for the side-by-side scoring against
 the TS implementation.
@@ -27,7 +27,7 @@ the TS implementation.
 | AC | Requirement | Status | Implementation | Tests |
 |---|---|---|---|---|
 | AC-F1 | Server starts via `python -m`; exposes tools over stdio + Streamable HTTP | ✅ `__main__.py` calls `build_fastmcp_server(...).run(transport=settings.transport)`; both stdio and HTTP transports wired; OAuth attached on the HTTP path | `__main__.py`, `transport/fastmcp_server.py`, `tools/_default_registry.py` | `tests/unit/test_fastmcp_bridge.py`, `tests/unit/test_oauth_mock_oidc.py` |
-| AC-F2 | Pydantic v2 validates all tool inputs; structured MCP errors | 🚧 input-model validation in place; MCP error envelope shaping in Phase 7 | `tools/_tool.py::Tool.__call__`, `tools/list_databases.py::ListDatabasesInput` | `tests/unit/test_list_databases.py::TestInputModel`, `TestToolDispatch::test_validation_error_on_extra_kwarg` |
+| AC-F2 | Pydantic v2 validates all tool inputs; structured MCP errors | ⚠️ Partial — input-model validation ✅ on every shipped tool (`extra='forbid'` on each); the structured MCP error envelope is delegated to FastMCP's protocol layer | `tools/_tool.py::Tool.__call__`, `tools/list_databases.py::ListDatabasesInput`, every other `tools/*` input schema | `tests/unit/test_list_databases.py::TestInputModel`, `TestToolDispatch::test_validation_error_on_extra_kwarg`, `tests/unit/test_fastmcp_bridge.py` |
 | AC-F3 | Output uses bson Extended JSON + untrusted-data delimiters | ✅ wrapper emits Extended JSON v2 RELAXED via `bson.json_util.default`; ObjectId/datetime/Decimal128/Regex/Int64/Timestamp preserve their type identity | `security/untrusted_data.py` | `tests/unit/test_untrusted_data.py::TestBsonExtendedJson` |
 
 ---
@@ -75,10 +75,11 @@ Status: ✅ guard in place and exercised by the first tool. As tools land they r
 | Implementation | Tests |
 |---|---|
 | `security/untrusted_data.py::wrap_untrusted_data` — randomized per-call delimiters + warning | `tests/unit/test_untrusted_data.py` |
-| Pre-commit hook / ruff rule asserting helper usage | ⏳ |
-| `tests/prompt_eval/` against Claude + GPT | ⏳ Phase 5 |
+| Every shipped tool funnels output through `wrap_untrusted_data` via `tools/_runner.py::run_tool` | `tests/unit/test_runner.py`, per-tool tests under `tests/unit/test_*.py` |
+| Pre-commit hook / ruff rule asserting helper usage (auto-enforcing call-site lint) | ⏳ |
+| `tests/prompt_eval/` against Claude + GPT (model-side accuracy) | ⏳ |
 
-Status: 🚧 wrapper done; linter rule and prompt-eval suite still pending (Phase 3+ and Phase 5).
+Status: ⚠️ Partial — wrapper ✅ and every tool routes through it via the runner; the auto-enforcing linter rule and the prompt-eval suite are still pending.
 
 ---
 
@@ -203,9 +204,9 @@ Status: ✅ end-to-end. Signed container image is the only supported install pat
 | `session/session.py` — per-request `Session` (MongoClient + SecretRegistry + contextvars) | `tests/unit/test_session.py` |
 | `logging/redaction.py::bind_session_registry` + `SecretRedactor` union | `tests/unit/test_redaction.py::TestSessionRegistryBinding`, `tests/unit/test_session.py::TestConcurrentSessionIsolation` |
 | `logging/setup.py` — `structlog.contextvars` in processor chain | ✅ (infrastructure) |
-| `tests/integration/test_concurrent_sessions.py` (phase 3, testcontainers) | ⏳ |
+| `tests/integration/test_concurrent_sessions.py` (testcontainers; needs Docker in CI) | ⏳ |
 
-Status: 🚧 Session class + per-session redaction done; testcontainers concurrent-sessions integration test still pending.
+Status: ⚠️ Partial — Session class + per-session redaction ✅ with unit-level concurrency test (`test_session.py::TestConcurrentSessionIsolation`); the testcontainers concurrent-sessions integration test the AC text names is still pending.
 
 ---
 

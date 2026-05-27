@@ -139,29 +139,92 @@ All 12 phases of the build plan have shipped. The phase-by-phase log is in
 framework for the production-pick decision is in
 [`docs/COMPARISON.md`](docs/COMPARISON.md).
 
-Headline numbers:
-
+* **All 12 phases complete.**
+* **388 unit tests** + **15 testcontainers integration tests**; **98.74%**
+  line + branch coverage. Integration tests are SKIPPED locally without
+  Docker; CI runs them on Linux.
+* **16 of 19 ACs fully closed**; 3 partial — see [Known gaps](#known-gaps)
+  below and [`docs/COMPARISON.md`](docs/COMPARISON.md) for the full
+  side-by-side.
 * **17 read/metadata tools** ship: 9 Mongo (list-databases, list-collections,
   collection-indexes, collection-schema, db-stats, count, explain, find,
   aggregate) and 8 Atlas (list-orgs, list-projects, list-clusters,
-  get-cluster, list-alerts, list-db-users, list-access-list, performance-advisor).
-* **356 unit tests**, 98.7% line + branch coverage. 15 testcontainers
-  integration tests (SKIPPED locally without Docker; CI runs them on Linux).
-* **16 of 19 ACs fully closed**; 3 partial (AC-F2 input validation ✅ +
-  structured MCP errors deferred to FastMCP, AC-S03 wrapper ✅ + linter
-  rule pending, AC-S10 Session ✅ + testcontainers concurrent-sessions
-  integration test pending).
+  get-cluster, list-alerts, list-db-users, list-access-list,
+  performance-advisor).
+* **Verified working end-to-end against real MongoDB Atlas** with an X.509
+  client certificate; stdio transport drives Claude Desktop, HTTP transport
+  passes the mock-OIDC OAuth suite.
 * Signed container image on every release: cosign keyless via GitHub OIDC
   + SLSA build provenance + CycloneDX SBOM attestation, all pushed to the
   registry. Operator verification guide at
   [`docs/IMAGE_VERIFICATION.md`](docs/IMAGE_VERIFICATION.md).
 
-## What's next
+---
 
-The Python and TS implementations are both at the team-review point. See
-[`docs/COMPARISON.md`](docs/COMPARISON.md) for the scoring framework and
-open questions for the TS team. The team meeting picks one for
-production; the other gets archived.
+## How to run
+
+Four steps to a running server against your own Atlas cluster.
+
+**1. Seed your environment file:**
+
+```bash
+cp .env.example .env
+```
+
+**2. Set the X.509 connection string.** It must include `authMechanism=MONGODB-X509`,
+`authSource=$external`, `tls=true`, and `tlsCertificateKeyFile=<path>`; the
+load-time gate (AC-C2) rejects everything else.
+
+```bash
+# .env
+MDB_MCP_CONNECTION_STRING="mongodb+srv://cluster0.example.mongodb.net/?authMechanism=MONGODB-X509&authSource=%24external&tls=true&tlsCertificateKeyFile=/secrets/x509/client.pem"
+```
+
+**3. Run over stdio** (for Claude Desktop and other local MCP clients):
+
+```bash
+uv run python -m mongodb_mcp_py
+```
+
+**4. Run over Streamable HTTP** (for remote clients). On a non-loopback host
+the OAuth issuer + audience are required at startup (AC-S07):
+
+```bash
+# .env (additions)
+MDB_MCP_TRANSPORT=http
+MDB_MCP_HTTP_HOST=0.0.0.0
+MDB_MCP_HTTP_PORT=8080
+MDB_MCP_OAUTH_ISSUER=https://login.microsoftonline.com/<tenant>/v2.0
+MDB_MCP_OAUTH_AUDIENCE=api://mongodb-mcp-py
+
+uv run python -m mongodb_mcp_py
+```
+
+---
+
+## Known gaps
+
+Three acceptance criteria are partially closed. None block the v1 production
+pick; each has its working core in place and a precisely-scoped follow-up.
+
+* **AC-F2 — structured MCP errors.** Pydantic v2 input validation is fully
+  in place on every tool (`extra='forbid'`, type-checked, unit-tested), and
+  validation failures bubble up cleanly. The remaining piece — the wire-level
+  MCP error envelope — is delegated to FastMCP's protocol layer rather than
+  re-shaped by this server. A reviewer call: own it or trust the framework.
+
+* **AC-S03 — auto-enforcing linter for `wrap_untrusted_data`.** Every shipped
+  tool already routes output through `wrap_untrusted_data` via
+  `tools/_runner.py::run_tool`; the wrapper itself is exhaustively tested.
+  What's missing is a custom ruff plugin that fails CI if a future tool
+  forgets the call site. Belt-and-braces over the working runtime path.
+
+* **AC-S10 — testcontainers concurrent-sessions integration test.** The
+  per-request `Session`, per-session `SecretRegistry`, and `contextvars`
+  binding all ship and are covered by a unit-level concurrency test
+  (`test_session.py::TestConcurrentSessionIsolation`). The AC text names a
+  specific testcontainers integration test that runs two concurrent sessions
+  against a real MongoDB; that test is still pending and needs Docker in CI.
 
 ---
 
