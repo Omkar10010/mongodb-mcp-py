@@ -268,8 +268,8 @@ class TestSessionRedaction:
             log.info("event.with.secret", uri=conn)
 
         captured = capsys.readouterr()
-        assert conn not in captured.out
-        assert "***REDACTED***" in captured.out
+        assert conn not in captured.err
+        assert "***REDACTED***" in captured.err
 
     def test_secret_is_no_longer_redacted_after_session_exit(
         self,
@@ -293,7 +293,7 @@ class TestSessionRedaction:
         log.info("event.after", uri=conn)
 
         captured = capsys.readouterr()
-        assert conn in captured.out
+        assert conn in captured.err
 
 
 # --------------------------------------------------------------------------- #

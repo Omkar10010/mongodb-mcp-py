@@ -71,7 +71,7 @@ def test_redaction_on_real_tool_call(
 
     Emits an explicit log line containing the URL (worst case) and runs the
     tool (which may itself log via the runner + stdlib pymongo). After the
-    session exits we grep all captured stdout for the URL.
+    session exits we grep all captured stderr (where logs now go) for the URL.
     """
     configure_logging(level="debug")
     url = mongo_container.get_connection_url()
@@ -90,7 +90,7 @@ def test_redaction_on_real_tool_call(
                 session=session,
                 tool_name="list-databases",
             )
-        captured = capsys.readouterr().out
+        captured = capsys.readouterr().err
         assert url not in captured, (
             f"Connection URL leaked into log output: {captured!r}"
         )

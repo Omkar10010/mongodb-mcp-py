@@ -4,10 +4,12 @@ Two pipelines, intentionally side-by-side in one module so the JSON event
 vocabulary (``EventID.*`` constants) and the OTel span names stay aligned —
 both streams describe the same events.
 
-JSON logs go to stdout. Per-request context (``mcp_session_id``, ``auth_sub``,
-``request_id``) is propagated via ``structlog.contextvars`` — this is what
-makes AC-S10 isolation real: two concurrent requests get distinct context
-dicts and can't bleed identifiers across each other.
+JSON logs go to stderr — stdout is reserved for MCP JSON-RPC frames on the
+stdio transport, and any non-protocol bytes there break Claude Desktop's
+parser. Per-request context (``mcp_session_id``, ``auth_sub``, ``request_id``)
+is propagated via ``structlog.contextvars`` — this is what makes AC-S10
+isolation real: two concurrent requests get distinct context dicts and can't
+bleed identifiers across each other.
 
 Traces go to whatever OTLP collector ``OTEL_EXPORTER_OTLP_ENDPOINT`` points
 at; if that's unset, the SDK still creates spans but no exporter is attached
@@ -49,7 +51,7 @@ def configure_logging(level: LogLevel = "info") -> None:
     # opentelemetry) also flow through our JSON renderer.
     logging.basicConfig(
         format="%(message)s",
-        stream=sys.stdout,
+        stream=sys.stderr,
         level=_LEVELS[level],
         force=True,
     )
@@ -71,7 +73,7 @@ def configure_logging(level: LogLevel = "info") -> None:
         processors=processors,
         wrapper_class=structlog.make_filtering_bound_logger(_LEVELS[level]),
         context_class=dict,
-        logger_factory=structlog.PrintLoggerFactory(),
+        logger_factory=structlog.PrintLoggerFactory(file=sys.stderr),
         cache_logger_on_first_use=True,
     )
 

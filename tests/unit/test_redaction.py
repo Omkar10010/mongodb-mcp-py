@@ -169,7 +169,7 @@ class TestSessionRegistryBinding:
 
 
 # --------------------------------------------------------------------------- #
-# End-to-end: configure logging, emit, capture stdout, grep
+# End-to-end: configure logging, emit, capture stderr, grep
 # --------------------------------------------------------------------------- #
 class TestEndToEndRedaction:
     def test_secret_never_appears_in_emitted_log(
@@ -177,7 +177,7 @@ class TestEndToEndRedaction:
         reset_secret_registry: None,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """The full pipeline — registry → structlog processor → JSON → stdout."""
+        """The full pipeline — registry → structlog processor → JSON → stderr."""
         secret = "totally_secret_connection_string_value"
         get_global_registry().register(secret)
         configure_logging(level="debug")
@@ -186,7 +186,7 @@ class TestEndToEndRedaction:
         log.info("attempt.connect", uri=f"mongodb://{secret}@host/?x=1", count=3)
         log.warning("with_secret_in_message", message=f"failed using {secret}")
 
-        out = capsys.readouterr().out
+        out = capsys.readouterr().err
         assert secret not in out, f"Secret leaked: {out!r}"
         assert REDACTED in out
 
@@ -204,7 +204,7 @@ class TestEndToEndRedaction:
         log = structlog.get_logger("test")
         log.info(f"event_with_secret_{secret}_inside", k="v")
 
-        out = capsys.readouterr().out
+        out = capsys.readouterr().err
         assert secret not in out
         # And the output is still valid JSON (one line per log record):
         for line in out.strip().splitlines():
@@ -222,7 +222,7 @@ class TestEndToEndRedaction:
         configure_logging(level="debug")
         logger = logging.getLogger("some.lib")
         logger.warning("stdlib message")
-        out = capsys.readouterr().out
+        out = capsys.readouterr().err
         assert "stdlib message" in out
 
 
