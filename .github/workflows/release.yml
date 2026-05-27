@@ -108,7 +108,7 @@ jobs:
         run: uv run cyclonedx-py environment --output-file sbom.json
 
       - name: Attest SBOM (CycloneDX, signed and pushed to registry)
-        uses: actions/attest-sbom@v1
+        uses: actions/attest-sbom@v4
         with:
           subject-name: ghcr.io/${{ github.repository }}
           subject-digest: ${{ steps.push.outputs.digest }}
