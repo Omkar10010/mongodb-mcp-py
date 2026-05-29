@@ -23,14 +23,21 @@ if TYPE_CHECKING:
     from fastmcp import FastMCP
 
 
-def _run_server(server: FastMCP, transport: str) -> None:
+def _run_server(server: FastMCP, settings: Settings) -> None:
     """Indirection so tests can stub the blocking ``server.run`` call.
 
-    Production calls ``server.run(transport=...)`` directly. Tests
-    monkeypatch this function with a no-op so ``main()`` returns promptly
-    instead of waiting for stdin/HTTP traffic.
+    For ``http`` transport, forwards the configured host/port — without this,
+    FastMCP ignores ``MDB_MCP_HTTP_HOST`` / ``MDB_MCP_HTTP_PORT`` and binds to
+    its built-in default (port 8000).
     """
-    server.run(transport=transport)
+    if settings.transport == "http":
+        server.run(
+            transport="http",
+            host=settings.http_host,
+            port=settings.http_port,
+        )
+    else:
+        server.run(transport=settings.transport)
 
 
 def main() -> int:
@@ -73,7 +80,7 @@ def main() -> int:
 
     # Blocks until the transport shuts down. _run_server is an indirection
     # so tests can stub it.
-    _run_server(server, settings.transport)
+    _run_server(server, settings)
     return 0
 
 

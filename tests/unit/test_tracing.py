@@ -182,7 +182,7 @@ class TestStartupSpan:
         from mongodb_mcp_py import __main__ as main_module
 
         monkeypatch.setattr(
-            main_module, "_run_server", lambda server, transport: None,
+            main_module, "_run_server", lambda server, settings: None,
         )
 
     def test_main_emits_startup_span_for_stdio_transport(
